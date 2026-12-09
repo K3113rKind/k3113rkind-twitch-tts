@@ -230,8 +230,9 @@
         activity(key, `Hörprobe ${v.name}: ${b.detail || "fehlgeschlagen"}`, true);
         if (typeof showError === "function") showError(b.detail || "Hörprobe fehlgeschlagen.");
       } else {
-        // Admin reiht die Hörprobe ein (läuft danach), Freunde-Instanz antwortet nach dem Abspielen
-        activity(key, "queue_size" in b ? `Hörprobe eingereiht: ${v.name}` : `Hörprobe fertig: ${v.name}`);
+        // Admin reiht die Hörprobe ein (läuft danach), Freunde-Instanz antwortet
+        // nach dem Abspielen mit dem Status (enthält "running")
+        activity(key, "running" in b ? `Hörprobe fertig: ${v.name}` : `Hörprobe eingereiht: ${v.name}`);
       }
     } catch (e) {
       activity(key, `Hörprobe ${v.name}: ${e}`, true);
