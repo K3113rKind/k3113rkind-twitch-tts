@@ -23,6 +23,8 @@
   let activeKey = "";
   let stdKey = "";
   const unloadAll = document.getElementById("ov-unload-all");
+  const warmMarkedBtn = document.getElementById("ov-warm-marked");
+  const markedCount = document.getElementById("ov-marked-count");
   try {
     sortSel.value = localStorage.getItem("ov:sort") || "rating";
     desc = localStorage.getItem("ov:desc") !== "0";
@@ -101,6 +103,17 @@
       size.className = "ov-size";
       size.textContent = sizeRank(v.key)[1];
       head.append(nm, size);
+      if (typeof v.marked === "boolean") {  // nur Admin-Instanz: zum Aufwärmen markieren
+        const lab = document.createElement("label");
+        lab.className = "ov-mark";
+        lab.title = "Mit „Markierte aufwärmen“ (und auf Wunsch nach jedem Neustart) aufwärmen";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = v.marked;
+        cb.addEventListener("change", () => mark(v, cb.checked, cb));
+        lab.append(cb, document.createTextNode("warm"));
+        head.append(lab);
+      }
       if (w && v.key !== stdKey && unloadAll) {  // Standardstimme bleibt immer warm; ✕ nur auf der Admin-Instanz
         const x = document.createElement("button");
         x.type = "button";
@@ -139,6 +152,33 @@
       box.append(row);
     }
   }
+
+  function updateMarkedCount() {
+    if (!markedCount) return;
+    const n = voices.filter((v) => v.marked).length;
+    markedCount.textContent = n ? `(${n})` : "";
+    if (warmMarkedBtn) warmMarkedBtn.disabled = !n;
+  }
+
+  async function mark(v, on, cb) {
+    const res = await fetch("/api/voices/mark", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: v.key, on }),
+    }).catch(() => null);
+    if (res && res.ok) v.marked = on; else cb.checked = !on;
+    updateMarkedCount();
+  }
+
+  if (warmMarkedBtn) warmMarkedBtn.addEventListener("click", async () => {
+    warmMarkedBtn.disabled = true;
+    const res = await fetch("/api/warm_marked", { method: "POST" }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      if (typeof showError === "function") showError(d.detail || "Aufwärmen nicht möglich.");
+    } else if (typeof statusSet === "function") {
+      statusSet("warmmarked:" + Date.now(), `${d.count} markierte Stimme${d.count === 1 ? "" : "n"} werden nacheinander aufgewärmt …`);
+    }
+    updateMarkedCount();
+  });
 
   function renderUnloadAll() {
     if (!unloadAll) return;
@@ -188,6 +228,7 @@
     if (document.activeElement && document.activeElement.classList.contains("ov-note")) return;
     voices = data.voices;
     render();
+    updateMarkedCount();
   }
 
   async function rate(v, n) {
