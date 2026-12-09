@@ -22,7 +22,7 @@ import re
 import threading
 import time
 
-from . import klang
+from . import endcheck, klang
 from . import voices as voices_mod
 
 log = logging.getLogger(__name__)
@@ -172,6 +172,8 @@ QWEN_END_TAIL = " ^."
 # gesperrt – das Modell spricht den Laut aus und klingt ab, danach darf es
 # enden. 0 = aus.
 QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
+# Neuversuche, wenn das letzte Wort fehlt (Pegel- oder Spracherkennungs-Prüfung)
+QWEN_END_RETRIES = max(0, int(os.environ.get("QWEN_END_RETRIES", "2") or 0))
 
 
 def _install_eos_hold(model) -> None:
@@ -620,16 +622,31 @@ class QwenEngine:
                     sim, wavs, sr = best
                     if sim is not None:
                         log.info("Abschnitt %d/%d: Stimm-Ähnlichkeit %.2f", i, len(chunks), sim)
-                # Letztes Wort abgeschnitten (endet auf vollem Pegel)? Einmal mit
-                # Füllzeichen hinter dem Satzende neu rechnen – das gibt dem
-                # Modell Raum, den letzten Laut auszusprechen.
-                if not QWEN_END_FIX and klang.abrupt_end(wavs[0], int(sr)):
-                    log.warning("Abschnitt %d/%d endet abgehackt (»…%s«) – neu mit Nachlauf",
+                # Letztes Wort abgeschnitten? Zwei Prüfungen: endet auf vollem
+                # Pegel (klang) oder fehlt laut Spracherkennung das Wortende
+                # („Danke“ -> „Dank“, app/endcheck.py). Dann neu rechnen – mit
+                # Füllzeichen hinter dem Satzende und/oder anderem Startwert –
+                # und den ersten vollständigen Versuch nehmen.
+                def ending_ok(w, r) -> bool:
+                    if klang.abrupt_end(w[0], int(r)):
+                        return False
+                    return endcheck.complete(w[0], int(r), chunk) is not False
+
+                if not QWEN_END_FIX and not ending_ok(wavs, sr):
+                    log.warning("Abschnitt %d/%d: letztes Wort unvollständig (»…%s«) – neu",
                                 i, len(chunks), chunk[-30:])
-                    qtext = chunk.rstrip() + QWEN_END_TAIL
-                    wavs2, sr2 = run(QWEN_SEED)
-                    if not klang.abrupt_end(wavs2[0], int(sr2)) or len(wavs2[0]) / sr2 > len(wavs[0]) / sr:
-                        wavs, sr = wavs2, sr2
+                    tries = [(chunk.rstrip() + QWEN_END_TAIL, QWEN_SEED),
+                             (_qwen_text(chunk), QWEN_SEED + 101),
+                             (chunk.rstrip() + QWEN_END_TAIL, QWEN_SEED + 101)][:QWEN_END_RETRIES]
+                    for n, (qtext, seed) in enumerate(tries, 1):
+                        wavs2, sr2 = run(seed)
+                        if ending_ok(wavs2, sr2):
+                            wavs, sr = wavs2, sr2
+                            log.info("Abschnitt %d/%d: Satzende vollständig nach Versuch %d", i, len(chunks), n)
+                            break
+                    else:
+                        log.warning("Abschnitt %d/%d: Satzende auch nach %d Versuchen unsicher",
+                                    i, len(chunks), len(tries))
             audio = _resample(wavs[0].astype("float32"), int(sr), SAMPLE_RATE)
             # 0,15 s Stille anhängen: kein hartes Ende direkt nach dem letzten Laut
             audio = np.concatenate([audio, np.zeros(int(0.15 * SAMPLE_RATE), dtype=np.float32)])
@@ -723,7 +740,7 @@ class TTS:
             temperature = None  # nutzen weder Temperatur noch Anweisung
         # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
         # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
-        marker = f"ende3-h{QWEN_EOS_HOLD}" if voices_mod.is_qwen(voice_key) else "ende2"
+        marker = f"ende4-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}" if voices_mod.is_qwen(voice_key) else "ende2"
         return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:
