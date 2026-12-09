@@ -673,7 +673,9 @@ class QwenEngine:
                 # Füllzeichen hinter dem Satzende und/oder anderem Startwert –
                 # und den ersten vollständigen Versuch nehmen.
                 filler_done = False
-                if QWEN_FILLER:
+                if QWEN_FILLER and os.environ.get("QWEN_FILLER_KEEP") == "1":
+                    filler_done = True  # Diagnose: Füllsatz drinlassen und mithören
+                elif QWEN_FILLER:
                     cut = endcheck.cut_filler(wavs[0], int(sr), chunk, QWEN_FILLER)
                     if cut is not None:
                         log.info("Abschnitt %d/%d: Füllsatz abgeschnitten (%.2f s -> %.2f s)",
