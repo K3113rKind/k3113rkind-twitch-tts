@@ -46,8 +46,8 @@ def _ratings_peer():
 
 
 # Aufgewärmte Stimmen (grün in der Liste): lokale Kokoro-Stimmen mit geladenem
-# Stimmpaket, freigegebene laut Administrativ-Instanz (alle 20 s abgefragt)
-remote_warm: dict = {"list": []}
+# Stimmpaket, freigegebene laut Administrativ-Instanz (alle 5 s abgefragt)
+remote_warm: dict = {"list": [], "kick": None}
 
 
 def _warm_list() -> list[dict]:
@@ -68,7 +68,18 @@ async def _remote_warm_loop() -> None:
                 remote_warm["list"] = r.json().get("warm", []) if r.status_code == 200 else []
             except Exception:
                 remote_warm["list"] = []
-        await asyncio.sleep(20)
+        # alle 5 s, nach einer Hörprobe sofort (siehe _kick_remote_warm)
+        kick = remote_warm["kick"] = remote_warm["kick"] or asyncio.Event()
+        try:
+            await asyncio.wait_for(kick.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            pass
+        kick.clear()
+
+
+def _kick_remote_warm() -> None:
+    if remote_warm["kick"] is not None:
+        remote_warm["kick"].set()
 
 
 @app.on_event("startup")
@@ -352,6 +363,7 @@ async def preview(request: Request):
             raise HTTPException(500, f"Hörprobe fehlgeschlagen: {exc}")
         await broadcaster.send({"type": "speak", "id": 0, "username": "Hörprobe",
                                 "text": preview_text(voice)})
+        _kick_remote_warm()  # Stimme ist jetzt auf der Administrativ-Instanz warm
         await audio_stream.play(result.samples)
         await broadcaster.send({"type": "done", "id": 0})
     return _status()
