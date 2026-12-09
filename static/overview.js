@@ -232,6 +232,37 @@
     updateMarkedCount();
   }
 
+  // Unten: Häkchen übernehmen (aufwärmen + nicht markierte entladen) und
+  // Schalter „nach Neustart“ – derselbe wie unter Rechenprozesse
+  const applyBtn = document.getElementById("ov-warm-apply");
+  const autoCb = document.getElementById("ov-warm-all");
+  const mainCb = document.getElementById("warm_all");
+  if (autoCb && mainCb) {
+    const sync = () => { autoCb.checked = mainCb.checked; };
+    sync();
+    mainCb.addEventListener("change", sync);
+    setInterval(sync, 2000);  // Config wird asynchron geladen
+    autoCb.addEventListener("change", () => {
+      mainCb.checked = autoCb.checked;
+      mainCb.dispatchEvent(new Event("change"));  // speichert wie unter Rechenprozesse
+    });
+  }
+  if (applyBtn) applyBtn.addEventListener("click", async () => {
+    applyBtn.disabled = true;
+    const res = await fetch("/api/warm_apply", { method: "POST" }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    applyBtn.disabled = false;
+    if (!res || !res.ok) {
+      if (typeof showError === "function") showError(d.detail || "Übernehmen fehlgeschlagen.");
+      return;
+    }
+    const parts = [];
+    if (d.warm) parts.push(`${d.warm} Stimme${d.warm === 1 ? " wird" : "n werden"} aufgewärmt`);
+    if (d.unloaded) parts.push(`${d.unloaded} entladen`);
+    if (typeof statusSet === "function") statusSet("warmapply:" + Date.now(), "Übernommen: " + (parts.join(", ") || "nichts zu tun"));
+    if (typeof refreshStatus === "function") refreshStatus();
+  });
+
   if (warmMarkedBtn) warmMarkedBtn.addEventListener("click", async () => {
     warmMarkedBtn.disabled = true;
     const res = await fetch("/api/warm_marked", { method: "POST" }).catch(() => null);

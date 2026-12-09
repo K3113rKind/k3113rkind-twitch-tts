@@ -525,3 +525,7 @@ a.btn-secondary.hidden { display: none; }
 .ov-ginfo { margin-left: auto; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
 .ov-ginfo.warm { color: var(--ok); }
 .ov-group .ov-list, .ov-group > .ov-row { margin: 0 0.45rem 0.4rem; }
+
+.ov-apply { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.ov-apply label.check { margin: 0; flex: 1; min-width: 12rem; }
+.ov-apply #ov-warm-apply { width: auto; padding: 0.5rem 1.4rem; }

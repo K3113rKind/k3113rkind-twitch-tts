@@ -393,6 +393,22 @@ async def voices_mark(body: dict):
     return {"ok": True, "count": len(marked)}
 
 
+@app.post("/api/warm_apply")
+async def warm_apply():
+    """Häkchen „warm“ übernehmen: markierte aufwärmen, aufgewärmte ohne
+    Häkchen entladen (Standardstimme und aktive Stimme bleiben)."""
+    marked = set(_marked_voices())
+    keep = marked | {config.get("standard_voice") or "", config.get("voice") or ""}
+    voices = await asyncio.to_thread(available_voices, config.get("voice_labels"),
+                                     config.get("voice_visibility"))
+    drop = [w["key"] for w in _warm_list(voices) if w["key"] not in keep]
+    for key in drop:
+        await asyncio.to_thread(tts.unload_voice, key)
+    if marked:
+        asyncio.create_task(asyncio.to_thread(_warm_voices, sorted(marked)))
+    return {"ok": True, "warm": len(marked), "unloaded": len(drop)}
+
+
 @app.post("/api/warm_marked")
 async def warm_marked():
     """Markierte Stimmen jetzt aufwärmen (im Hintergrund, nacheinander)."""
