@@ -1084,6 +1084,7 @@ class TTS:
         return self._pool.workers if self.pool_active else 1
 
     warming = False
+    warming_voice = ""
 
     def warmup(self, voice_key: str) -> None:
         """Nach dem Start: Qwen-Modell laden und auf der GPU mit ein paar
@@ -1116,7 +1117,7 @@ class TTS:
             if self._pool.is_warm(args, allowed):
                 log.info("Stimme %s ist schon warm – kein Aufwärmen nötig", voice_key)
                 return
-        self.warming = True
+        self.warming, self.warming_voice = True, voice_key
         t0 = time.perf_counter()
         log.info("Aufwärmen: lade %s …", voice_key)
         try:
@@ -1157,7 +1158,7 @@ class TTS:
         if pool.is_warm(args):
             log.info("Stimme %s ist schon warm – kein Aufwärmen nötig", voice_key)
             return
-        self.warming = True
+        self.warming, self.warming_voice = True, voice_key
         t0 = time.perf_counter()
         try:
             from concurrent.futures import ThreadPoolExecutor
@@ -1184,7 +1185,7 @@ class TTS:
                 args, range(existing.workers)):
             log.info("Stimme %s ist schon warm – kein Aufwärmen nötig", voice_key)
             return
-        self.warming = True
+        self.warming, self.warming_voice = True, voice_key
         t0 = time.perf_counter()
         try:
             pool = self.pool_for("pocket")

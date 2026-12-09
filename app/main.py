@@ -131,6 +131,8 @@ def _status() -> dict:
         "channel": twitch.channel if twitch else None,
         "loading": state["loading"],
         "warming": tts.warming,
+        "warming_voice": (display_name(tts.warming_voice, config.get("voice_labels"))
+                          if tts.warming and tts.warming_voice in VOICES else ""),
         "voice": config.get("voice"),
         "standard_voice": config.get("standard_voice") or "",
         "error": state["error"],

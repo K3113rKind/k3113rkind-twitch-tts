@@ -390,12 +390,27 @@ function setPaused(p) {
     : "Vorlesen anhalten/fortsetzen – Chat und Testtext";
 }
 
+// Aufwärmen im Aktivitätsfenster: Beginn und Ende als eine Zeile
+let warmingLine = null;  // {key, name, since}
+function showWarming(s) {
+  const name = s.warming ? (s.warming_voice || "Stimme") : "";
+  if (warmingLine && warmingLine.name !== name) {
+    const secs = Math.round((Date.now() - warmingLine.since) / 1000);
+    statusSet(warmingLine.key, `Aufgewärmt: ${warmingLine.name}` + (secs > 1 ? ` (${secs} s)` : ""));
+    warmingLine = null;
+  }
+  if (name && !warmingLine) {
+    warmingLine = { key: "warm:" + Date.now(), name, since: Date.now() };
+    statusSet(warmingLine.key, `Stimme wird aufgewärmt: ${name} …`);
+  }
+}
+
 function applyStatus(s) {
   el.dot.className = "dot " + (s.connected ? "ok" : s.running ? "warn" : "");
   el.statusText.textContent = s.connected
     ? `Verbunden mit #${s.channel}`
     : s.running ? "Verbinde …" : "Nicht verbunden";
-  if (s.warming) el.statusText.textContent += " · Stimme wird aufgewärmt …";
+  showWarming(s);
   el.startstop.textContent = s.running ? "Vorlesen stoppen" : "Vorlesen starten";
   el.startstop.classList.toggle("running", s.running);
   running = s.running;
