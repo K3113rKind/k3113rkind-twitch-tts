@@ -16,6 +16,7 @@
   let poll = null;
   let shownId = null;
   const ytSeen = new Set();
+  let opened = false;
 
   const post = (url, body) => fetch(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
@@ -58,6 +59,11 @@
     if (!res || !res.ok) return;
     const job = await res.json();
     if (job.url && !ui.url.value) ui.url.value = job.url;  // nach Tab neu öffnen
+    if ((job.running || job.meta) && !opened) {  // läuft etwas/liegt ein Video bereit: Bereich zeigen
+      opened = true;
+      const fold = document.getElementById("fold-yt");
+      if (fold) fold.open = true;
+    }
     if (job.running) {
       ui.load.disabled = true;
       ui.eject.classList.remove("hidden");

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=40">
+<link rel="stylesheet" href="/static/style.css?v=41">
 </head>
 <body>
 <main class="panel">
@@ -47,29 +47,6 @@
         <button id="apply-voice" type="button" title="Diese Stimme sofort verwenden">Wechseln</button>
       </span>
     </label>
-    <button id="manage-voices" type="button" class="btn-link">Stimmen verwalten …</button>
-    <div id="voice-manager" class="voice-manager hidden">
-      <input id="voice-filter" type="search" placeholder="Stimmen filtern, z. B. Pocket, weiblich, Englisch …" autocomplete="off" spellcheck="false">
-      <p class="hint">Haken setzen = Stimme erscheint in der Auswahl. Englische Kokoro-Stimmen werden beim Aktivieren einmalig geladen (wenige MB). Eigene Stimmen hier nur ausblenden – ganz löschen geht unter „Eigene Stimme erstellen“.</p>
-      <div class="share-info">
-        <strong>Produktiv-Instanz</strong>
-        <p class="hint">Häkchen „Freigeben“ setzen und dann „Für Produktiv übernehmen“ – die Stimmen erscheinen dort wie die Standardstimmen. Nichts anderes von hier ist dort erreichbar.</p>
-        <label>Adresse der Produktiv-Instanz
-          <input id="prod-url" type="text" autocomplete="off" spellcheck="false">
-        </label>
-        <label>Schlüssel der Produktiv-Instanz
-          <input id="share-token" type="password" autocomplete="off" spellcheck="false">
-        </label>
-        <label>Adresse dieser Instanz <span class="muted">(aus Sicht der Produktiv-Instanz)</span>
-          <input id="share-self-url" type="text" autocomplete="off" spellcheck="false">
-        </label>
-        <div class="share-row">
-          <span id="share-status" class="muted"></span>
-          <button id="share-publish" type="button" class="btn-secondary">Für Produktiv übernehmen</button>
-        </div>
-      </div>
-      <div id="voice-groups"></div>
-    </div>
   </section>
 
   <section class="group live">
@@ -79,8 +56,10 @@
     <p class="hint">Diesen Tab geöffnet lassen – der Ton kommt aus diesem Fenster. Der Tab darf im Hintergrund liegen, auf dem Handy darf auch das Display gesperrt sein. Nur nicht schließen. Der Ton läuft etwa 1–2 Sekunden hinter der Anzeige.</p>
   </section>
 
-  <section class="group">
-    <label>Testtext vorlesen <span class="muted">(ohne Twitch-Chat, mit der eingestellten Stimme)</span>
+  <details class="group fold" id="fold-say">
+    <summary>Text vorlesen</summary>
+    <p class="hint">Ohne Twitch-Chat, mit der eingestellten Stimme.</p>
+    <label>Text
       <textarea id="say-text" class="say-text" rows="3" placeholder="Text hier einfügen …"></textarea>
     </label>
     <div class="actions">
@@ -100,10 +79,10 @@
       <button id="say-delayed" type="button" class="btn-secondary" title="Erst die gewählte Anzahl Abschnitte (oder alles) rechnen, dann ohne Pausen vorlesen">Verzögert vorlesen</button>
     </div>
     <p id="say-hint" class="hint hidden">Gesperrt, solange der Chat vorgelesen wird – erst „Vorlesen stoppen“.</p>
-  </section>
-
-  <section class="group" id="yt-section">
-    <label>YouTube vorlesen <span class="muted">(Video laden, übersetzen und mit der eingestellten Stimme neu vertonen)</span></label>
+  </details>
+  <details class="group fold" id="fold-yt" open>
+    <summary>YouTube vorlesen</summary>
+    <p class="hint">Video laden, übersetzen und mit der eingestellten Stimme neu vertonen.</p>
     <input id="yt-url" class="yt-url" type="url" placeholder="YouTube-Link einfügen …" autocomplete="off">
     <div class="actions yt-times">
       <input id="yt-start" type="text" inputmode="numeric" placeholder="Start (z. B. 1:30) – leer = Anfang" autocomplete="off">
@@ -142,14 +121,10 @@
         <button id="ytf-eject" type="button" class="btn-secondary" title="Bearbeitung abbrechen bzw. Video vom Server löschen">⏏ Löschen</button>
       </div>
     </div>
-  </section>
-
-
-  <details class="group advanced">
-    <summary>Weitere Einstellungen</summary>
-
-    <div class="sub">
-    <h3>Stimme</h3>
+  </details>
+  <details class="group fold" id="fold-play">
+    <summary>Wiedergabe</summary>
+    <p class="hint">Lautstärke, Tempo und Klang – gilt für Chat, Text und YouTube.</p>
     <label class="hidden" id="style-row">Sprechstil <span class="muted">(nur Qwen-Preset-Stimmen)</span>
       <select id="qwen_style">
         <option value="neutral">neutral</option>
@@ -170,24 +145,6 @@
       <span class="slider-ends"><span>gleichmäßig, nah an der Vorlage</span><span>lebendig, wilder</span></span>
       <span class="muted">Nur Qwen-Stimmen. Gilt ab dem nächsten Satz, auch für Twitch. Standard 0.90.</span>
     </label>
-    </div>
-
-    <div class="sub">
-    <h3>Stimmen-Wechsel</h3>
-    <label class="check">
-      <input id="voice_pool_chat" type="checkbox">
-      Im Chat: jeder Name bekommt fest eine Stimme aus der Auswahl
-    </label>
-    <label class="check">
-      <input id="voice_pool_youtube" type="checkbox">
-      Bei YouTube: bei erkanntem Sprecherwechsel die Stimme wechseln
-    </label>
-    <div id="voice-pool" class="voice-pool"></div>
-    <p class="hint">Nur Kokoro- und Pocket-Stimmen (Qwen würde bei jedem Wechsel Modelle umladen). Ist nichts ausgewählt, gilt die normale Stimme.</p>
-    </div>
-
-    <div class="sub">
-    <h3>Wiedergabe und Chat</h3>
     <label>Lautstärke <output id="volume-val">100&nbsp;%</output>
       <input id="volume" type="range" min="0" max="2" step="0.05" value="1">
     </label>
@@ -203,7 +160,25 @@
         <option value="atempo">atempo (bisher)</option>
       </select>
     </label>
-
+    <label class="check">
+      <input id="loudness_norm" type="checkbox" checked>
+      Einheitliche Lautstärke <span class="muted">(alle Stimmen gleich laut)</span>
+    </label>
+    <label class="check">
+      <input id="keep_speakers_awake" type="checkbox" checked>
+      Lautsprecher wach halten <span class="muted">(unhörbarer Impuls alle 45 Sekunden)</span>
+    </label>
+    <label>Hintergrundton <output id="keepalive-val">0.003</output>
+      <input id="keepalive_level" type="range" min="0" max="0.05" step="0.001" value="0.003">
+      <span class="muted">Leiser Dauerton im Stream, hält Tab und Lautsprecher
+      aktiv. Hoch genug, wenn das Lautsprechersymbol am Tab dauerhaft leuchtet –
+      und niedrig genug, dass du nichts hörst. 0 schaltet ihn ab. Gilt für alle
+      verbundenen Geräte.</span>
+    </label>
+  </details>
+  <details class="group fold" id="fold-chat">
+    <summary>Chatverhalten</summary>
+    <p class="hint">Was und wie aus dem Twitch-Chat vorgelesen wird.</p>
     <label class="check">
       <input id="read_username" type="checkbox" checked>
       Namen vor der Nachricht vorlesen
@@ -227,25 +202,9 @@
       Chat per LLM aufbereiten <span class="muted">(Slang, Zahlen, fremde Sprachen → vorlesbares Deutsch; ca. 1–2 s mehr Wartezeit, braucht LLM_URL in der .env)</span>
     </label>
     <label class="check">
-      <input id="loudness_norm" type="checkbox" checked>
-      Einheitliche Lautstärke <span class="muted">(alle Stimmen gleich laut)</span>
-    </label>
-    <label class="check">
-      <input id="keep_speakers_awake" type="checkbox" checked>
-      Lautsprecher wach halten <span class="muted">(unhörbarer Impuls alle 45 Sekunden)</span>
-    </label>
-    <label>Hintergrundton <output id="keepalive-val">0.003</output>
-      <input id="keepalive_level" type="range" min="0" max="0.05" step="0.001" value="0.003">
-      <span class="muted">Leiser Dauerton im Stream, hält Tab und Lautsprecher
-      aktiv. Hoch genug, wenn das Lautsprechersymbol am Tab dauerhaft leuchtet –
-      und niedrig genug, dass du nichts hörst. 0 schaltet ihn ab. Gilt für alle
-      verbundenen Geräte.</span>
-    </label>
-    <label class="check">
       <input id="read_mentions" type="checkbox" checked>
       Nachrichten mit @Erwähnung vorlesen
     </label>
-
     <div class="cols">
       <label>Pause je Zuschauer (Sek.)
         <input id="cooldown_seconds" type="number" min="0" step="1" value="10">
@@ -255,12 +214,14 @@
       </label>
 
     </div>
-
     <label>Bots, die ignoriert werden <span class="muted">(einer pro Zeile)</span>
       <textarea id="bot_blocklist" rows="5" spellcheck="false"></textarea>
     </label>
-
-    <label>Aussprache <span class="muted">(eine Regel pro Zeile: Wort = so gesprochen – gilt für alle Stimmen, Chat, Text und YouTube)</span>
+  </details>
+  <details class="group fold" id="fold-pron">
+    <summary>Aussprache</summary>
+    <p class="hint">Eine Regel pro Zeile: Wort = so gesprochen – gilt für alle Stimmen, Chat, Text und YouTube.</p>
+    <label>Regeln
       <textarea id="pronunciations" rows="5" spellcheck="false" placeholder="Mouzakrobat = Mausakrobat&#10;Gaming = Geeming"></textarea>
     </label>
     <div class="actions">
@@ -268,33 +229,48 @@
       <button id="pron-play" type="button" class="btn-secondary" title="Mit der eingestellten Stimme vorlesen (wie die Textbox)">▶ Anhören</button>
     </div>
     <p class="hint">Nutzernamen werden zusätzlich automatisch getrennt: „MouzAkrobat“ → „Mouz Akrobat“, „xXGamer99Xx“ → „Gamer 99“. Eine Regel in der Liste geht vor.</p>
+  </details>
+  <details class="group fold" id="fold-pool">
+    <summary>Stimmen-Wechsel</summary>
+    <label class="check">
+      <input id="voice_pool_chat" type="checkbox">
+      Im Chat: jeder Name bekommt fest eine Stimme aus der Auswahl
+    </label>
+    <label class="check">
+      <input id="voice_pool_youtube" type="checkbox">
+      Bei YouTube: bei erkanntem Sprecherwechsel die Stimme wechseln
+    </label>
+    <div id="voice-pool" class="voice-pool"></div>
+    <p class="hint">Nur Kokoro- und Pocket-Stimmen (Qwen würde bei jedem Wechsel Modelle umladen). Ist nichts ausgewählt, gilt die normale Stimme.</p>
+  </details>
+  <details class="group fold" id="fold-voices">
+    <summary>Stimmen verwalten</summary>
+    <div id="voice-manager" class="voice-manager">
+      <input id="voice-filter" type="search" placeholder="Stimmen filtern, z. B. Pocket, weiblich, Englisch …" autocomplete="off" spellcheck="false">
+      <p class="hint">Haken setzen = Stimme erscheint in der Auswahl. Englische Kokoro-Stimmen werden beim Aktivieren einmalig geladen (wenige MB). Eigene Stimmen hier nur ausblenden – ganz löschen geht unter „Eigene Stimme erstellen“.</p>
+      <div class="share-info">
+        <strong>Produktiv-Instanz</strong>
+        <p class="hint">Häkchen „Freigeben“ setzen und dann „Für Produktiv übernehmen“ – die Stimmen erscheinen dort wie die Standardstimmen. Nichts anderes von hier ist dort erreichbar.</p>
+        <label>Adresse der Produktiv-Instanz
+          <input id="prod-url" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Schlüssel der Produktiv-Instanz
+          <input id="share-token" type="password" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Adresse dieser Instanz <span class="muted">(aus Sicht der Produktiv-Instanz)</span>
+          <input id="share-self-url" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="share-row">
+          <span id="share-status" class="muted"></span>
+          <button id="share-publish" type="button" class="btn-secondary">Für Produktiv übernehmen</button>
+        </div>
+      </div>
+      <div id="voice-groups"></div>
     </div>
-
-    <div class="sub" id="workers-section">
-    <h3>Rechenprozesse</h3>
-    <div id="workers-list"></div>
-    <div class="cols">
-      <label>Modelle warm halten <span class="muted">(je Prozess)</span>
-        <select id="warm_models">
-          <option value="1">1 – wie früher, wenig RAM</option>
-          <option value="2">2 – zwei Stimmen schnell vergleichen</option>
-          <option value="3">3</option>
-        </select>
-      </label>
-      <label>Standardstimme <span class="muted">(bleibt im Hintergrund warm)</span>
-        <select id="standard_voice"><option value="">– keine –</option></select>
-      </label>
-    </div>
-    <div class="actions">
-      <button id="standard-apply" type="button" class="btn-secondary">Übernehmen &amp; aufwärmen</button>
-      <span id="standard-info" class="muted"></span>
-    </div>
-    <p class="hint">Warm halten gilt ab 2 Rechenprozessen: Jeder Prozess behält die zuletzt genutzten Modelle (z. B. Qwen 1.7B + 0.6B, eigene Stimme + Preset, Pocket + Pocket 24L), statt beim Wechsel neu zu laden. Stimmen desselben Modells bleiben ohnehin warm. RAM je Prozess und Modell grob: 1.7B ~10 GB, 0.6B ~3,5 GB, Pocket ~2 GB. Reicht der RAM nicht, wird wie früher erst freigeräumt. Die Standardstimme wird nach Neustart und Not-Aus aufgewärmt und als Letzte verdrängt.</p>
-    <p class="hint">Mehrere Prozesse rechnen mehrere Chat-Nachrichten gleichzeitig – hilfreich, wenn sich bei vollem Chat eine Warteschlange bildet. Eine einzelne Nachricht wird dadurch nicht schneller. Jeder Prozess lädt das Modell selbst: Qwen 0.6B braucht ca. 3 GB RAM pro Prozess, 1.7B ca. 7–8 GB. „Anwenden“ startet die Prozesse neu, eine gerade gesprochene Nachricht wird dabei abgebrochen.</p>
-    </div>
-
-    <div class="sub" id="clone-section">
-    <h3>Eigene Stimme erstellen</h3>
+  </details>
+  <details class="group fold" id="fold-clone">
+    <summary>Eigene Stimme erstellen</summary>
+    <div id="clone-section">
     <label>Video-Link <span class="muted">(Qwen – Stimme aus einem Video oder einer Aufnahme übernehmen)</span>
       <input id="clone-url" type="url" placeholder="Link zu YouTube- oder Twitch-Video …" autocomplete="off" spellcheck="false">
     </label>
@@ -342,10 +318,34 @@
     <h3>Vorhandene eigene Stimmen</h3>
     <ul id="clone-list" class="clone-list"><li class="muted">Keine eigenen Stimmen.</li></ul>
     <p class="hint">Nur Stimmen verwenden, für die du die Erlaubnis hast. Das Erstellen dauert je nach Rechner einige Minuten; beim allerersten Mal kommen einmalig Modell-Downloads (mehrere GB) dazu.</p>
-  </div>
+    </div>
+  </details>
+  <details class="group fold" id="fold-workers">
+    <summary>Rechenprozesse</summary>
+    <div id="workers-section">
+    <div id="workers-list"></div>
+    <div class="cols">
+      <label>Modelle warm halten <span class="muted">(je Prozess)</span>
+        <select id="warm_models">
+          <option value="1">1 – wie früher, wenig RAM</option>
+          <option value="2">2 – zwei Stimmen schnell vergleichen</option>
+          <option value="3">3</option>
+        </select>
+      </label>
+      <label>Standardstimme <span class="muted">(bleibt im Hintergrund warm)</span>
+        <select id="standard_voice"><option value="">– keine –</option></select>
+      </label>
+    </div>
+    <div class="actions">
+      <button id="standard-apply" type="button" class="btn-secondary">Übernehmen &amp; aufwärmen</button>
+      <span id="standard-info" class="muted"></span>
+    </div>
+    <p class="hint">Warm halten gilt ab 2 Rechenprozessen: Jeder Prozess behält die zuletzt genutzten Modelle (z. B. Qwen 1.7B + 0.6B, eigene Stimme + Preset, Pocket + Pocket 24L), statt beim Wechsel neu zu laden. Stimmen desselben Modells bleiben ohnehin warm. RAM je Prozess und Modell grob: 1.7B ~10 GB, 0.6B ~3,5 GB, Pocket ~2 GB. Reicht der RAM nicht, wird wie früher erst freigeräumt. Die Standardstimme wird nach Neustart und Not-Aus aufgewärmt und als Letzte verdrängt.</p>
+    <p class="hint">Mehrere Prozesse rechnen mehrere Chat-Nachrichten gleichzeitig – hilfreich, wenn sich bei vollem Chat eine Warteschlange bildet. Eine einzelne Nachricht wird dadurch nicht schneller. Jeder Prozess lädt das Modell selbst: Qwen 0.6B braucht ca. 3 GB RAM pro Prozess, 1.7B ca. 7–8 GB. „Anwenden“ startet die Prozesse neu, eine gerade gesprochene Nachricht wird dabei abgebrochen.</p>
+    </div>
   </details>
 </main>
-<script src="/static/app.js?v=64"></script>
-<script src="/static/youtube.js?v=8"></script>
+<script src="/static/app.js?v=65"></script>
+<script src="/static/youtube.js?v=9"></script>
 </body>
 </html>

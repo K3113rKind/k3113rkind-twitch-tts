@@ -15,7 +15,7 @@ const el = {
   blocklist: $("bot_blocklist"),
   skip: $("skip"), pause: $("pause"), startstop: $("startstop"), audioUnlock: $("audio-unlock"),
   applyChannel: $("apply-channel"), applyVoice: $("apply-voice"), renameVoice: $("rename-voice"),
-  hideVoice: $("hide-voice"), manageVoices: $("manage-voices"), voiceManager: $("voice-manager"),
+  hideVoice: $("hide-voice"), voiceManager: $("voice-manager"),
   voiceFilter: $("voice-filter"), voiceGroups: $("voice-groups"),
   prodUrl: $("prod-url"), shareToken: $("share-token"), shareSelfUrl: $("share-self-url"),
   shareStatus: $("share-status"), sharePublish: $("share-publish"),
@@ -295,7 +295,7 @@ function connectWs() {
       case "voices_changed":
         refreshStatus();
         loadCloneList();
-        if (!el.voiceManager.classList.contains("hidden")) loadVoiceCatalog();
+        if ($("fold-voices").open) loadVoiceCatalog();
         break;
       case "error":
         statusSet("err" + actionSeq, "Fehler: " + (msg.message || ""));
@@ -1321,14 +1321,27 @@ el.hideVoice.addEventListener("click", () => {
   setVisibility({ [opt.value]: false });
 });
 
-el.manageVoices.addEventListener("click", () => {
-  const show = el.voiceManager.classList.toggle("hidden") === false;
-  el.manageVoices.textContent = show ? "Stimmen verwalten schließen" : "Stimmen verwalten …";
-  if (show) {
+$("fold-voices").addEventListener("toggle", () => {
+  if ($("fold-voices").open) {
     loadVoiceCatalog();
     fetch("/api/share/state").then((r) => r.json()).then(showShareState).catch(() => null);
   }
 });
+
+// Aufgeklappte Bereiche merken (nur in diesem Browser)
+for (const det of document.querySelectorAll("details.fold")) {
+  try {
+    const v = localStorage.getItem("fold:" + det.id);
+    if (v !== null) det.open = v === "1";
+  } catch (e) { /* ohne Speicher eben Standard */ }
+  det.addEventListener("toggle", () => {
+    try { localStorage.setItem("fold:" + det.id, det.open ? "1" : "0"); } catch (e) { /* egal */ }
+  });
+}
+if ($("fold-voices").open) {  // war beim letzten Mal offen
+  loadVoiceCatalog();
+  fetch("/api/share/state").then((r) => r.json()).then(showShareState).catch(() => null);
+}
 
 const openGroups = new Set();
 async function loadVoiceCatalog() {

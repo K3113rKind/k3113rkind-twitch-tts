@@ -349,3 +349,24 @@ a.btn-secondary.hidden { display: none; }
 #clone-cands .meta { white-space: normal; overflow: visible; }
 #clone-cands li.chosen { background: color-mix(in srgb, var(--accent, #4a8) 14%, transparent); }
 #clone-cands li.listening .meta { font-weight: 600; }
+
+/* Einzelne Bereiche zum Auf- und Zuklappen */
+.fold > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-family: ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  padding: 0.15rem 0;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "▸"; font-size: 1rem; transition: transform 0.15s; }
+.fold[open] > summary::after { transform: rotate(90deg); }
+.fold > summary:hover { color: var(--text); }
+.fold[open] > summary { color: var(--text); margin-bottom: 0.8rem; }
+.fold h3 { margin: 0.8rem 0 0.6rem; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
