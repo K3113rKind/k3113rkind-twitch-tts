@@ -512,3 +512,16 @@ a.btn-secondary.hidden { display: none; }
 .ov-mark { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.78rem; color: var(--muted); margin: 0 0 0 auto; font-weight: 400; cursor: pointer; }
 .ov-mark input { width: auto; margin: 0; }
 .ov-head .ov-mark + .ov-x { margin-left: 0.4rem; }
+
+/* Stimmenliste in Gruppen */
+.ov-section { margin: 0.6rem 0 0.3rem; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.ov-group { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 0.35rem; }
+.ov-group > summary { cursor: pointer; padding: 0.45rem 0.65rem; display: flex; align-items: baseline; gap: 0.5rem; list-style: none; }
+.ov-group > summary::-webkit-details-marker { display: none; }
+.ov-group > summary::before { content: "▸"; color: var(--muted); }
+.ov-group[open] > summary::before { content: "▾"; }
+.ov-group > summary.has-active { background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 8px; }
+.ov-gtitle { font-weight: 600; }
+.ov-ginfo { margin-left: auto; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.ov-ginfo.warm { color: var(--ok); }
+.ov-group .ov-list, .ov-group > .ov-row { margin: 0 0.45rem 0.4rem; }

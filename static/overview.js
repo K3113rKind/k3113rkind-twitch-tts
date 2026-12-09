@@ -82,11 +82,75 @@
     return wrap;
   }
 
+  // Eigene Stimme? Schlüssel klon-<modell>-NAME (auf 173 mit "remote-" davor)
+  const OWN = /^(?:remote-)?klon-(?:0\.6b|1\.7b|pocket24|pocket|zonos|kokoro)-(.+)$/;
+  function ownName(key) { const m = OWN.exec(key); return m ? m[1] : null; }
+
+  const best = (g) => Math.max(...g.items.map((v) => v.avg));
+
+  function groupOpen(id) {
+    try { return localStorage.getItem("ovg:" + id) === "1"; } catch (e) { return false; }
+  }
+
+  // Liste in Gruppen: Standardstimmen je Modell, eigene Stimmen je Stimme
   function render() {
     box.innerHTML = "";
     if (!voices.length) { box.innerHTML = '<p class="muted">Keine Stimmen.</p>'; return; }
     const active = activeKey || (document.getElementById("voice") || {}).value;
-    for (const v of sorted()) {
+    const std = new Map(), own = new Map();
+    for (const v of sorted()) {  // Reihenfolge innerhalb der Gruppen = Sortierung
+      const name = ownName(v.key);
+      const [rank, label] = sizeRank(v.key);
+      const map = name ? own : std;
+      const id = name ? "own:" + name : "std:" + label;
+      if (!map.has(id)) map.set(id, { id, title: name || label, rank, items: [] });
+      map.get(id).items.push(v);
+    }
+    const stdGroups = [...std.values()].sort((a, b) => a.rank - b.rank);
+    const ownGroups = [...own.values()].sort((a, b) =>
+      (sortSel.value === "rating" ? (best(b) - best(a)) * (desc ? 1 : -1) : 0)
+      || collator.compare(a.title, b.title) * (sortSel.value === "name" && desc ? -1 : 1));
+    for (const [title, groups] of [["Standardstimmen je Modell", stdGroups], ["Eigene Stimmen", ownGroups]]) {
+      if (!groups.length) continue;
+      const h = document.createElement("div");
+      h.className = "ov-section";
+      h.textContent = title;
+      box.append(h);
+      for (const g of groups) box.append(groupBox(g, active));
+    }
+  }
+
+  function groupBox(g, active) {
+    const det = document.createElement("details");
+    det.className = "ov-group";
+    const hasActive = g.items.some((v) => v.key === active);
+    det.open = groupOpen(g.id);
+    det.addEventListener("toggle", () => {
+      try { localStorage.setItem("ovg:" + g.id, det.open ? "1" : "0"); } catch (e) { /* egal */ }
+    });
+    const sum = document.createElement("summary");
+    if (hasActive) sum.classList.add("has-active");
+    const t = document.createElement("span");
+    t.className = "ov-gtitle";
+    t.textContent = (g.items.some((v) => v.key === stdKey) ? "★ " : "") + g.title;
+    const info = document.createElement("span");
+    info.className = "ov-ginfo";
+    const nWarm = g.items.filter((v) => warm.has(v.key)).length;
+    const rated = g.items.filter((v) => v.count);
+    const parts = [`${g.items.length}`];
+    if (nWarm) parts.push(`${nWarm} warm`);
+    if (rated.length) parts.push(`★ ${best(g).toLocaleString("de", { maximumFractionDigits: 1 })}`);
+    if (hasActive) parts.push("aktiv");
+    info.textContent = parts.join(" · ");
+    if (nWarm) info.classList.add("warm");
+    sum.append(t, info);
+    det.append(sum);
+    for (const v of g.items) det.append(makeRow(v, active));
+    return det;
+  }
+
+  function makeRow(v, active) {
+    {
       const w = warm.get(v.key);
       const row = document.createElement("div");
       row.className = "ov-row" + (w ? " warm" : "") + (v.key === active ? " active" : "");
@@ -149,7 +213,7 @@
       if (v.key === active) { pick.disabled = true; pick.textContent = "Aktiv"; }
       tools.append(stars(v), note, play, pick);
       row.append(head, tools);
-      box.append(row);
+      return row;
     }
   }
 
