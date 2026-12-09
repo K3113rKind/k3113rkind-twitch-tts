@@ -22,6 +22,7 @@ import re
 import threading
 import time
 
+from . import klang
 from . import voices as voices_mod
 
 log = logging.getLogger(__name__)
@@ -498,6 +499,7 @@ class QwenEngine:
             with self._lock:
                 trim = 0
                 prompt = None
+                qtext = _qwen_text(chunk)  # die gen-Lambdas lesen es beim Aufruf
                 if ref_wav:
                     prompt = self._clone_prompt(ref_wav, ref_txt)
                     ref_code = getattr(prompt[0], "ref_code", None) if prompt else None
@@ -505,14 +507,14 @@ class QwenEngine:
                     if QWEN_REF_DECODE_S > 0 and ref_code is not None:
                         trim = max(0, int(ref_code.shape[0]) - keep)
                     gen = lambda: self._model.generate_voice_clone(  # noqa: E731
-                        text=_qwen_text(chunk), language="German",
+                        text=qtext, language="German",
                         voice_clone_prompt=prompt,
                         max_new_tokens=_qwen_token_budget(chunk),
                         temperature=temperature,
                     )
                 else:
                     gen = lambda: self._model.generate_custom_voice(  # noqa: E731
-                        text=_qwen_text(chunk), language="German", speaker=speaker,
+                        text=qtext, language="German", speaker=speaker,
                         max_new_tokens=_qwen_token_budget(chunk),
                         temperature=temperature,
                         instruct=instruct or None,
@@ -552,6 +554,16 @@ class QwenEngine:
                     sim, wavs, sr = best
                     if sim is not None:
                         log.info("Abschnitt %d/%d: Stimm-Ähnlichkeit %.2f", i, len(chunks), sim)
+                # Letztes Wort abgeschnitten (endet auf vollem Pegel)? Einmal mit
+                # Füllzeichen hinter dem Satzende neu rechnen – das gibt dem
+                # Modell Raum, den letzten Laut auszusprechen.
+                if not QWEN_END_FIX and klang.abrupt_end(wavs[0], int(sr)):
+                    log.warning("Abschnitt %d/%d endet abgehackt (»…%s«) – neu mit Nachlauf",
+                                i, len(chunks), chunk[-30:])
+                    qtext = chunk.rstrip() + QWEN_END_TAIL
+                    wavs2, sr2 = run(QWEN_SEED)
+                    if not klang.abrupt_end(wavs2[0], int(sr2)) or len(wavs2[0]) / sr2 > len(wavs[0]) / sr:
+                        wavs, sr = wavs2, sr2
             audio = _resample(wavs[0].astype("float32"), int(sr), SAMPLE_RATE)
             # 0,15 s Stille anhängen: kein hartes Ende direkt nach dem letzten Laut
             audio = np.concatenate([audio, np.zeros(int(0.15 * SAMPLE_RATE), dtype=np.float32)])
@@ -643,7 +655,8 @@ class TTS:
             temperature = ("pocket-v4",) + POCKET_PARAMS
         elif voices_mod.is_ext(voice_key):
             temperature = None  # nutzen weder Temperatur noch Anweisung
-        return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text)
+        # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen
+        return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, "ende2")
 
     def _cached_path(self, voice_key: str) -> bool:
         """Läuft diese Stimme über Zwischenspeicher/Vorab-Berechnung? Qwen

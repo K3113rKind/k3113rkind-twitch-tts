@@ -50,10 +50,13 @@ POCKET_CONTINUE = os.environ.get("POCKET_CONTINUE", "0").strip().lower() in ("1"
 #   POCKET_EOS_FRAMES_SHORT  für kurze Texte unter POCKET_SHORT_WORDS Wörtern (Standard 10)
 POCKET_EOS_FRAMES = int(os.environ["POCKET_EOS_FRAMES"]) if os.environ.get("POCKET_EOS_FRAMES", "").strip() else None
 POCKET_EOS_FRAMES_SHORT = int(os.environ.get("POCKET_EOS_FRAMES_SHORT", "10") or 10)
+#   POCKET_EOS_RETRY_FRAMES  Nachlauf für den zweiten Versuch, wenn das Ende abgehackt klingt
+POCKET_EOS_RETRY_FRAMES = int(os.environ.get("POCKET_EOS_RETRY_FRAMES", "14") or 14)
 POCKET_SHORT_WORDS = int(os.environ.get("POCKET_SHORT_WORDS", "8") or 8)
 # fließt in den Zwischenspeicher-Schlüssel: geänderte Einstellung -> neu rechnen
 POCKET_PARAMS = (POCKET_STEPS, POCKET_TEMP, POCKET_EOS, POCKET_CONTINUE,
-                 POCKET_EOS_FRAMES, POCKET_EOS_FRAMES_SHORT, POCKET_SHORT_WORDS)
+                 POCKET_EOS_FRAMES, POCKET_EOS_FRAMES_SHORT, POCKET_SHORT_WORDS,
+                 "ende2", POCKET_EOS_RETRY_FRAMES)
 
 CLONE_HINT = (
     "Eigene Stimmen mit Pocket TTS brauchen das Modell mit Stimmklonen: auf "
@@ -296,10 +299,24 @@ class PocketEngine:
                 if frames is not None and _supports(model, "frames_after_eos"):
                     kwargs["frames_after_eos"] = frames
                 audio = model.generate_audio(state, text, **kwargs)
+                samples = audio.detach().cpu().float().numpy().astype(np.float32)
+                sr = int(model.sample_rate)
+                # Letztes Wort abgeschnitten (bekanntes Pocket-Problem, s. o.)?
+                # Einmal mit längerem Nachlauf neu – nur bei Bedarf, weil zu
+                # viel Nachlauf bei langen Texten Nachklang erzeugen kann.
+                if _supports(model, "frames_after_eos") and (frames or 0) < POCKET_EOS_RETRY_FRAMES:
+                    from .klang import abrupt_end
+
+                    if abrupt_end(samples, sr):
+                        log.warning("Pocket: Ende abgehackt (»…%s«) – neu mit %d Frames Nachlauf",
+                                    text[-30:], POCKET_EOS_RETRY_FRAMES)
+                        kwargs["frames_after_eos"] = POCKET_EOS_RETRY_FRAMES
+                        audio = model.generate_audio(state, text, **kwargs)
+                        retry = audio.detach().cpu().float().numpy().astype(np.float32)
+                        if not abrupt_end(retry, sr) or len(retry) > len(samples):
+                            samples = retry
             finally:
                 torch.set_num_threads(before)
-            samples = audio.detach().cpu().float().numpy().astype(np.float32)
-            sr = int(model.sample_rate)
             # kurze Stille anhängen (wie bei Qwen): kein hartes Ende direkt nach dem letzten Laut
             samples = np.concatenate([samples, np.zeros(int(0.15 * sr), dtype=np.float32)])
         took = time.perf_counter() - t0

@@ -195,3 +195,27 @@ def normalize_loudness(samples: np.ndarray, sr: int, target_db: float = LOUDNESS
     if peak > 0.89:
         y *= 0.89 / peak
     return y.astype(np.float32)
+
+
+def abrupt_end(samples: np.ndarray, sr: int) -> bool:
+    """Endet die Aufnahme mitten im Laut (Wort abgeschnitten)?
+
+    Angehängte Stille wird ignoriert. Dann wird der Pegel der letzten 60 ms
+    mit dem typischen Sprechpegel verglichen: Ein natürliches Ende klingt
+    aus (leiser werdend), ein abgeschnittenes bricht auf vollem Pegel ab."""
+    x = np.asarray(samples, dtype=np.float32)
+    nz = np.nonzero(np.abs(x) > 1e-4)[0]
+    if len(nz) == 0:
+        return False
+    x = x[: nz[-1] + 1]
+    frame = max(1, int(0.02 * sr))
+    n = len(x) // frame
+    if n < 10:  # unter 0,2 s: nicht beurteilbar
+        return False
+    rms = np.sqrt(np.mean(x[: n * frame].reshape(n, frame) ** 2, axis=1))
+    voiced = rms[rms > rms.max() * 0.05]
+    if len(voiced) == 0:
+        return False
+    level = float(np.percentile(voiced, 75))
+    tail = float(np.sqrt(np.mean(x[-int(0.06 * sr):] ** 2)))
+    return tail > level * 0.45
