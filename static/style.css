@@ -438,3 +438,24 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .voice-current::before { content: "Aktiv:"; font-size: 0.72rem; font-weight: 400; color: var(--ok); margin-right: 0.5rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .voice-current:not(.warm) { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .voice-current.warm::after { content: "warm"; color: var(--ok); }
+
+/* Mitlaufender Kopf: feste Höhen – nichts darunter darf springen */
+.status-log { min-height: 0; height: calc(6 * 1.4em + 0.7rem + 7px); }
+.activity.open .status-log { max-height: none; height: calc(6 * 1.4em + 0.7rem + 7px); overflow-y: auto; }
+.activity .now {
+  min-height: 0; max-height: none; line-height: 1.4; box-sizing: border-box;
+  /* Innenabstand oben/unten als Rand in Hintergrundfarbe: overflow schneidet an
+     der Innenkante des Rands, so blitzt keine dritte Zeile im Abstand durch */
+  padding: 0 0.65rem; border: 0.45rem solid var(--bg); outline: 1px solid var(--line); outline-offset: -1px;
+  height: calc(2 * 1.4em + 0.9rem); overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.activity .perf, .activity .perf:empty {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-height: 1.4; height: calc(2 * 1.4em); overflow: hidden;
+}
+/* Fehlermeldung schwebt unter dem Kopf statt ihn zu verlängern */
+.activity .banner {
+  position: absolute; left: 1.25rem; right: 1.25rem; top: 100%; margin: 0.3rem 0 0; z-index: 21;
+  background: color-mix(in srgb, var(--warn) 14%, var(--panel)); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5);
+}

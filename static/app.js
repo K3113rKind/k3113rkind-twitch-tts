@@ -139,7 +139,7 @@ function renderStatus() {
     div.append(t, document.createTextNode(next));
     box.append(div);
   }
-  statusLines.slice(0, open ? 60 : 4).forEach((l, k) => {
+  statusLines.slice(0, open ? 60 : (next ? 5 : 6)).forEach((l, k) => {
     const div = document.createElement("div");
     div.className = "line" + (k === 0 ? " current" : " past") + (l.err ? " err" : "");
     const t = document.createElement("span");
