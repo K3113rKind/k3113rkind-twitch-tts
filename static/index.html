@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=47">
+<link rel="stylesheet" href="/static/style.css?v=48">
 </head>
 <body>
 <main class="panel">
@@ -39,20 +39,34 @@
       </span>
     </label>
     <div class="voice-box">
-      <label>Stimme
-        <select id="voice"></select>
-      </label>
-      <div class="row voice-buttons">
-        <button id="rename-voice" type="button" title="Anzeigenamen dieser Stimme ändern">✎</button>
-        <button id="hide-voice" type="button" title="Diese Stimme aus der Liste entfernen (über „Stimmen verwalten“ wieder holbar)">🗑</button>
-        <button id="preview-voice" type="button" title="Kurzen Beispielsatz mit dieser Stimme vorlesen (nur ohne laufenden Chat)">▶</button>
-        <button id="apply-voice" type="button" class="grow" title="Diese Stimme sofort verwenden">Wechseln</button>
+      <div class="vb-title">Stimme</div>
+      <!-- Auswahl intern (für Umbenennen, Hörprobe, Wechseln) – bedient wird über die Liste -->
+      <select id="voice" class="hidden" aria-hidden="true" tabindex="-1"></select>
+      <button id="apply-voice" type="button" class="hidden" tabindex="-1">Wechseln</button>
+      <div class="row vb-current">
+        <div id="voice-current" class="voice-current" title="Aktuell verwendete Stimme">–</div>
+        <button id="rename-voice" type="button" title="Anzeigenamen der aktiven Stimme ändern">✎</button>
+        <button id="hide-voice" type="button" title="Aktive Stimme aus der Liste entfernen (über „Stimmen verwalten“ wieder holbar)">🗑</button>
+        <button id="preview-voice" type="button" title="Kurzen Beispielsatz mit der aktiven Stimme vorlesen (nur ohne laufenden Chat)">▶</button>
       </div>
       <button id="std-voice" type="button" class="std-voice" disabled title="Die im Hintergrund warm gehaltene Standardstimme sofort verwenden (festlegen unter „Rechenprozesse“)">★ Keine Standardstimme festgelegt</button>
-      <div class="warm-box">
-        <div class="warm-title">Aufgewärmt <span class="muted">(antippen = sofort verwenden)</span></div>
-        <div id="warm-list" class="warm-list"><span class="muted">–</span></div>
-      </div>
+      <details id="fold-overview" class="ov-fold">
+        <summary>Alle Stimmen <span class="muted">(Bewertung, Kommentar, Wählen)</span></summary>
+        <div class="ov-bar">
+          <label>Sortieren nach
+            <select id="ov-sort">
+              <option value="rating">Bewertung</option>
+              <option value="name">Name</option>
+              <option value="size">Größe (Modell)</option>
+              <option value="comment">Kommentar</option>
+            </select>
+          </label>
+          <button id="ov-dir" type="button" class="btn-secondary" title="Reihenfolge umdrehen">↓</button>
+        </div>
+        <div id="ov-unload-all" class="ov-unload-all hidden"></div>
+        <div id="ov-list" class="ov-list"></div>
+        <p class="hint">Grün = aufgewärmt (sofort bereit, ✕ entlädt), lila = aktiv, ★ = Standardstimme. Sterne anklicken = eigene Bewertung (nochmal klicken entfernt sie); angezeigt wird der Schnitt aus dieser und der Freunde-Instanz. Kommentare gelten nur hier und stehen in Klammern hinter dem Namen. Gezeigt werden die unter „Stimmen verwalten“ aktivierten Stimmen.</p>
+      </details>
     </div>
   </section>
 
@@ -237,22 +251,6 @@
     </div>
     <p class="hint">Nutzernamen werden zusätzlich automatisch getrennt: „MouzAkrobat“ → „Mouz Akrobat“, „xXGamer99Xx“ → „Gamer 99“. Eine Regel in der Liste geht vor.</p>
   </details>
-  <details class="group fold" id="fold-overview">
-    <summary>Stimmenübersicht</summary>
-    <div class="ov-bar">
-      <label>Sortieren nach
-        <select id="ov-sort">
-          <option value="rating">Bewertung</option>
-          <option value="name">Name</option>
-          <option value="size">Größe (Modell)</option>
-          <option value="comment">Kommentar</option>
-        </select>
-      </label>
-      <button id="ov-dir" type="button" class="btn-secondary" title="Reihenfolge umdrehen">↓</button>
-    </div>
-    <div id="ov-list" class="ov-list"></div>
-    <p class="hint">Sterne anklicken = eigene Bewertung (nochmal klicken entfernt sie). Angezeigt wird der Schnitt aller Bewertungen aus dieser und der Freunde-Instanz. Kommentare gelten nur auf dieser Instanz und stehen in Klammern hinter dem Namen. Gezeigt werden die unter „Stimmen verwalten“ aktivierten Stimmen.</p>
-  </details>
   <details class="group fold" id="fold-pool">
     <summary>Stimmen-Wechsel</summary>
     <label class="check">
@@ -369,8 +367,8 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=71"></script>
+<script src="/static/app.js?v=72"></script>
 <script src="/static/youtube.js?v=10"></script>
-<script src="/static/overview.js?v=1"></script>
+<script src="/static/overview.js?v=2"></script>
 </body>
 </html>

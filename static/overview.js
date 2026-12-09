@@ -18,6 +18,11 @@
 
   let voices = [];
   let desc = true;
+  // Admin-Instanz: aufgewärmte Stimmen, aktive und Standardstimme (von app.js)
+  let warm = new Map();
+  let activeKey = "";
+  let stdKey = "";
+  const unloadAll = document.getElementById("ov-unload-all");
   try {
     sortSel.value = localStorage.getItem("ov:sort") || "rating";
     desc = localStorage.getItem("ov:desc") !== "0";
@@ -78,19 +83,33 @@
   function render() {
     box.innerHTML = "";
     if (!voices.length) { box.innerHTML = '<p class="muted">Keine Stimmen.</p>'; return; }
-    const active = (document.getElementById("voice") || {}).value;
+    const active = activeKey || (document.getElementById("voice") || {}).value;
     for (const v of sorted()) {
+      const w = warm.get(v.key);
       const row = document.createElement("div");
-      row.className = "ov-row" + (v.key === active ? " active" : "");
+      row.className = "ov-row" + (w ? " warm" : "") + (v.key === active ? " active" : "");
       const head = document.createElement("div");
       head.className = "ov-head";
       const nm = document.createElement("span");
       nm.className = "ov-name";
-      nm.textContent = v.name;
+      nm.textContent = (v.key === stdKey ? "★ " : "") + v.name;
+      if (w) {
+        nm.title = w.warm < w.of ? `Aufgewärmt in ${w.warm} von ${w.of} Rechenprozessen` : "Aufgewärmt – sofort bereit";
+        if (w.warm < w.of) nm.textContent += ` (${w.warm}/${w.of})`;
+      }
       const size = document.createElement("span");
       size.className = "ov-size";
       size.textContent = sizeRank(v.key)[1];
       head.append(nm, size);
+      if (w && v.key !== stdKey) {  // Standardstimme bleibt immer warm
+        const x = document.createElement("button");
+        x.type = "button";
+        x.className = "ov-x";
+        x.textContent = "✕";
+        x.title = "Entladen (Modell geht mit, wenn keine andere warme Stimme darauf läuft)";
+        x.addEventListener("click", () => unload({ voice: v.key }, x));
+        head.append(x);
+      }
       const tools = document.createElement("div");
       tools.className = "ov-tools";
       const note = document.createElement("input");
@@ -114,11 +133,52 @@
       pick.textContent = "Wählen";
       pick.title = "Diese Stimme übernehmen (wie Auswahl + „Wechseln“)";
       pick.addEventListener("click", () => select(v));
+      if (v.key === active) { pick.disabled = true; pick.textContent = "Aktiv"; }
       tools.append(stars(v), note, play, pick);
       row.append(head, tools);
       box.append(row);
     }
   }
+
+  function renderUnloadAll() {
+    if (!unloadAll) return;
+    const any = [...warm.keys()].some((k) => k !== stdKey);
+    unloadAll.classList.toggle("hidden", !any);
+    if (!any || unloadAll.firstChild) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ov-x-all";
+    b.textContent = "✕ Alle entladen (außer ★ Standard)";
+    b.addEventListener("click", () => {
+      if (confirm("Alle aufgewärmten Stimmen außer der Standardstimme entladen?")) unload({ all: true }, b);
+    });
+    unloadAll.append(b);
+  }
+
+  async function unload(body, btn) {
+    btn.disabled = true;
+    const res = await fetch("/api/unload", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }).catch(() => null);
+    btn.disabled = false;
+    if (!res || !res.ok) {
+      const d = res ? await res.json().catch(() => ({})) : {};
+      if (typeof showError === "function") showError(d.detail || "Entladen fehlgeschlagen.");
+      return;
+    }
+    if (typeof refreshStatus === "function") refreshStatus();  // liefert die neue Warm-Liste
+  }
+
+  // von app.js bei jedem Status: [{key, warm, of}], aktive und Standardstimme
+  window.overviewSetWarm = (list, active, std) => {
+    const next = new Map((list || []).map((w) => [w.key, w]));
+    const sig = JSON.stringify([[...next.values()], active, std]);
+    if (sig === window.overviewSetWarm.sig) return;
+    window.overviewSetWarm.sig = sig;
+    warm = next; activeKey = active || ""; stdKey = std || "";
+    renderUnloadAll();
+    if (voices.length && !(document.activeElement && document.activeElement.classList.contains("ov-note"))) render();
+  };
 
   async function load() {
     const data = await fetch("/api/voices/overview?rater=" + encodeURIComponent(rater))
@@ -190,6 +250,16 @@
     render();
   });
 
+  // eingebettete Liste (Admin: im Kasten "Stimme"): offen/zu merken
+  if (fold.classList.contains("ov-fold")) {
+    try { fold.open = localStorage.getItem("ov:open") === "1"; } catch (e) { /* egal */ }
+    fold.addEventListener("toggle", () => {
+      try { localStorage.setItem("ov:open", fold.open ? "1" : "0"); } catch (e) { /* egal */ }
+    });
+  }
+  if (typeof lastWarm !== "undefined" && typeof stdVoiceKey !== "undefined") {
+    window.overviewSetWarm(lastWarm, (document.getElementById("voice") || {}).dataset?.active || "", stdVoiceKey);
+  }
   fold.addEventListener("toggle", () => { if (fold.open) load(); });
   if (fold.open) load();
   // offen: regelmäßig auffrischen (Bewertungen der anderen Instanz)

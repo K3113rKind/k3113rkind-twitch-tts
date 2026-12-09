@@ -409,7 +409,7 @@ function applyStatus(s) {
   if (typeof s.voice === "string") el.voice.dataset.active = s.voice;
   if (typeof s.standard_voice === "string") stdVoiceKey = s.standard_voice;
   fillVoices(s.voices || []);
-  if (Array.isArray(s.warm)) renderWarm(s.warm);
+  if (Array.isArray(s.warm)) { renderWarm(s.warm); updateStdButton(); }
   if (s.workers) fillWorkers(s.workers);
   if (s.last_perf && !el.perf.textContent) showPerf(s.last_perf);
   if (s.error) showError(s.error); else hideError();
@@ -457,67 +457,11 @@ function fillStandardVoices(voices) {
 }
 
 // Liste der aufgewärmten Stimmen unter dem Standard-Knopf; antippen = verwenden
-let warmSig = "";
+// Aufgewärmte Stimmen: Anzeige in der Liste "Alle Stimmen" (static/overview.js)
+let lastWarm = [];
 function renderWarm(list) {
-  const box = $("warm-list");
-  const active = el.voice.dataset.active || "";
-  const sig = JSON.stringify([list, active, stdVoiceKey]);
-  if (!box || sig === warmSig) return;
-  warmSig = sig;
-  box.innerHTML = "";
-  if (!list.length) {
-    box.innerHTML = '<span class="muted">Keine – Qwen-/Pocket-Stimmen werden beim „Wechseln“ aufgewärmt.</span>';
-    return;
-  }
-  for (const w of list) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "warm-chip" + (w.key === active ? " active" : "");
-    b.textContent = (w.key === stdVoiceKey ? "★ " : "") + w.label + (w.warm < w.of ? ` (${w.warm}/${w.of})` : "");
-    b.title = w.warm < w.of ? `In ${w.warm} von ${w.of} Rechenprozessen warm` : "In allen Rechenprozessen warm";
-    b.addEventListener("click", () => {
-      el.voice.value = w.key;
-      el.voice.dataset.selected = w.key;
-      el.voice.dispatchEvent(new Event("change"));
-      applyNow(b, "/api/apply/voice");
-    });
-    const wrap = document.createElement("span");
-    wrap.className = "warm-item";
-    wrap.append(b);
-    if (w.key !== stdVoiceKey) {  // Standardstimme bleibt immer warm
-      const x = document.createElement("button");
-      x.type = "button";
-      x.className = "warm-x";
-      x.textContent = "✕";
-      x.title = "Entladen (Modell geht mit, wenn keine andere warme Stimme darauf läuft)";
-      x.addEventListener("click", () => unloadWarm({ voice: w.key }, x));
-      wrap.append(x);
-    }
-    box.append(wrap);
-  }
-  if (list.some((w) => w.key !== stdVoiceKey)) {
-    const all = document.createElement("button");
-    all.type = "button";
-    all.className = "warm-x-all";
-    all.textContent = "✕ Alle entladen (außer ★ Standard)";
-    all.addEventListener("click", () => {
-      if (confirm("Alle aufgewärmten Stimmen außer der Standardstimme entladen?")) unloadWarm({ all: true }, all);
-    });
-    box.append(all);
-  }
-}
-
-async function unloadWarm(body, btn) {
-  btn.disabled = true;
-  const res = await fetch("/api/unload", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }).catch(() => null);
-  const data = res ? await res.json().catch(() => ({})) : {};
-  if (!res || !res.ok) { showError(data.detail || "Entladen fehlgeschlagen."); btn.disabled = false; return; }
-  hideError();
-  warmSig = "";  // neu zeichnen
-  const st = await fetch("/api/status").then((r) => r.json()).catch(() => null);
-  if (st && st.warm) renderWarm(st.warm);
+  lastWarm = list;
+  if (window.overviewSetWarm) window.overviewSetWarm(list, el.voice.dataset.active || "", stdVoiceKey);
 }
 
 // Knopf oben: Standardstimme (im Hintergrund warm) direkt verwenden
@@ -526,6 +470,15 @@ let lastVoices = [];
 function updateStdButton() {
   const btn = $("std-voice");
   if (!btn) return;
+  // aktive Stimme immer sichtbar (auch bei eingeklappter Liste)
+  const cur = $("voice-current");
+  if (cur) {
+    const a = lastVoices.find((x) => x.key === (el.voice.dataset.active || ""));
+    cur.textContent = a ? a.label : "–";
+    const w = a && lastWarm.find((x) => x.key === a.key);
+    cur.classList.toggle("warm", !!w);
+    cur.title = a ? (w ? "Aktive Stimme – aufgewärmt" : "Aktive Stimme – noch nicht aufgewärmt") : "";
+  }
   const v = lastVoices.find((x) => x.key === stdVoiceKey);
   if (!stdVoiceKey || !v) {
     btn.disabled = true;
