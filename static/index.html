@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=41">
+<link rel="stylesheet" href="/static/style.css?v=42">
 </head>
 <body>
 <main class="panel">
@@ -20,33 +20,36 @@
   <!-- Ein gemeinsames Fenster für alles, was gerade passiert (Vorlesen,
        Stimme erstellen, YouTube, Aufwärmen …); bleibt beim Scrollen oben.
        Antippen: Verlauf auf-/zuklappen. -->
-  <div class="activity" id="activity" title="Antippen: Verlauf ein-/ausblenden">
-    <div class="status-log" id="status-log" aria-live="polite"></div>
-    <div id="error-banner" class="banner hidden"></div>
-  </div>
-
-  <section class="group">
+  <div class="activity" id="activity">
     <div class="actions twitch-actions">
       <button id="pause" type="button" class="btn-secondary" title="Vorlesen anhalten/fortsetzen – Chat und Testtext">⏸ Pause</button>
       <button id="skip" type="button" class="btn-secondary" disabled>Überspringen</button>
       <button id="emergency" type="button" class="btn-secondary btn-danger" title="Alles sofort abbrechen: YouTube-Vertonung, Testtexte, Warteschlange, Rechenprozesse (Chat bleibt verbunden)">⏹ Not-Aus</button>
       <button id="startstop" type="button" class="btn-primary">Vorlesen starten</button>
     </div>
+    <div class="status-log" id="status-log" aria-live="polite" title="Antippen: Verlauf ein-/ausblenden"></div>
+    <div id="error-banner" class="banner hidden"></div>
+  </div>
+
+  <section class="group">
     <label>Twitch-Kanal
       <span class="row">
         <input id="channel" type="text" placeholder="Name oder Link, z. B. twitch.tv/bonjwa" autocomplete="off" spellcheck="false">
         <button id="apply-channel" type="button" title="Diesen Kanal jetzt vorlesen">Wechseln</button>
       </span>
     </label>
-    <label>Stimme
-      <span class="row">
+    <div class="voice-box">
+      <label>Stimme
         <select id="voice"></select>
+      </label>
+      <div class="row voice-buttons">
         <button id="rename-voice" type="button" title="Anzeigenamen dieser Stimme ändern">✎</button>
         <button id="hide-voice" type="button" title="Diese Stimme aus der Liste entfernen (über „Stimmen verwalten“ wieder holbar)">🗑</button>
         <button id="preview-voice" type="button" title="Kurzen Beispielsatz mit dieser Stimme vorlesen (nur ohne laufenden Chat)">▶</button>
-        <button id="apply-voice" type="button" title="Diese Stimme sofort verwenden">Wechseln</button>
-      </span>
-    </label>
+        <button id="apply-voice" type="button" class="grow" title="Diese Stimme sofort verwenden">Wechseln</button>
+      </div>
+      <button id="std-voice" type="button" class="std-voice" disabled title="Die im Hintergrund warm gehaltene Standardstimme sofort verwenden (festlegen unter „Rechenprozesse“)">★ Keine Standardstimme festgelegt</button>
+    </div>
   </section>
 
   <section class="group live">
@@ -345,7 +348,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=65"></script>
-<script src="/static/youtube.js?v=9"></script>
+<script src="/static/app.js?v=66"></script>
+<script src="/static/youtube.js?v=10"></script>
 </body>
 </html>

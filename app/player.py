@@ -279,7 +279,13 @@ class ChatSpeaker:
         return self._current_raw or any(m.raw for m in self._queue)
 
     async def _push_queue_state(self) -> None:
-        await self.broadcaster.send({"type": "queue", "size": len(self._queue)})
+        nxt = self._queue[0] if self._queue else None
+        info = None
+        if nxt is not None:
+            who = {"Test": "Text", "YouTube": "YouTube"}.get(nxt.username, nxt.username) if nxt.raw else nxt.username
+            text = nxt.text if len(nxt.text) <= 70 else nxt.text[:67] + "…"
+            info = {"username": who, "text": text}
+        await self.broadcaster.send({"type": "queue", "size": len(self._queue), "next": info})
 
     async def _run(self) -> None:
         while True:

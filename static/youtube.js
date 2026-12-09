@@ -68,7 +68,7 @@
       ui.load.disabled = true;
       ui.eject.classList.remove("hidden");
       ui.info.classList.add("hidden");  // Fortschritt steht im Aktivitätsfenster oben
-      window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen);
+      window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen, job.log);
       if (!poll) poll = setInterval(pollJob, 1500);
       return;
     }
@@ -76,6 +76,7 @@
     ui.load.disabled = false;
     // letzte Meldungen (z. B. „Fertig …“) nachtragen, wenn wir den Lauf verfolgt haben
     if (ytSeen.size) window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen);
+    window.setNext("yt", null);
     if (job.error) {
       hideVideo();
       showError(job.error);
@@ -164,6 +165,7 @@
     timer = setTimeout(poll, job && job.running ? 3000 : 15000);
     if (!job) return;
     const m = job.meta;
+    if (!job.running) window.setNext("ytf", null);
     if (!job.running && !m && !job.error) {
       box.classList.add("hidden");
       hideVideo();
@@ -172,8 +174,9 @@
     box.classList.remove("hidden");
     if (job.running) {
       info.textContent = "In Bearbeitung – Fortschritt oben im Aktivitätsfenster" + (job.url ? ` · ${job.url}` : "");
-      window.statusFromJob("ytf", (job.log || []).map((l) => "YouTube (Freunde): " + l), seenF);
+      window.statusFromJob("ytf", (job.log || []).map((l) => "YouTube (Freunde): " + l), seenF, job.log);
     } else if (job.error) {
+      window.setNext("ytf", null);
       info.textContent = "Fehler: " + job.error;
       if (!seenF.has("E:" + job.error)) {
         seenF.add("E:" + job.error);

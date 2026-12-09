@@ -150,36 +150,91 @@ function statusSet(key, text, err = false) {
   }
   renderStatus();
 }
+// Nächster Schritt (oberste Zeile): laufende Aufträge (Stimme erstellen,
+// YouTube) vor Abschnitten des Vorlesens vor der Chat-Warteschlange
+const nextBy = {};
+function setNext(source, text) {
+  if (text) nextBy[source] = text; else delete nextBy[source];
+  renderStatus();
+}
 function renderStatus() {
   const box = document.getElementById("status-log");
   if (!box) return;
   const open = document.getElementById("activity").classList.contains("open");
+  const next = nextBy.clone || nextBy.yt || nextBy.ytf || nextBy.progress || nextBy.queue || "";
   box.innerHTML = "";
-  for (const l of statusLines.slice(0, open ? 60 : 3)) {
+  if (next) {
     const div = document.createElement("div");
-    div.className = "line" + (l.err ? " err" : "");
+    div.className = "line next";
+    const t = document.createElement("span");
+    t.className = "time";
+    t.textContent = "als Nächstes";
+    div.append(t, document.createTextNode(next));
+    box.append(div);
+  }
+  statusLines.slice(0, open ? 60 : 4).forEach((l, k) => {
+    const div = document.createElement("div");
+    div.className = "line" + (k === 0 ? " current" : " past") + (l.err ? " err" : "");
     const t = document.createElement("span");
     t.className = "time";
     t.textContent = l.time;
     div.append(t, document.createTextNode(l.text));
     box.append(div);
-  }
+  });
 }
-document.getElementById("activity").addEventListener("click", () => {
+document.getElementById("status-log").addEventListener("click", () => {
   document.getElementById("activity").classList.toggle("open");
   renderStatus();
 });
+// Bekannte Abläufe: nach welcher Meldung kommt welcher Schritt?
+const NEXT_STEPS = {
+  clone: [
+    [/Gestartet|Ton aus dem Video|aus der Datei schneiden/, "Pegel prüfen, Stimme von Musik trennen"],
+    [/Quelle:/, "Stimme von Musik trennen"],
+    [/Eigene Aufnahme/, "Abschreiben (Whisper)"],
+    [/trennen|Enthallt|Enthallung|^Stimme:/, "Abschreiben (Whisper)"],
+    [/Abschreiben/, "Sprache erkennen"],
+    [/Sprache erkannt|Spracherkennung/, "erkannten Text prüfen"],
+    [/Erkannt \(/, "beste Ausschnitte wählen"],
+    [/Abschnitte wählen|ohne saubere Pause/, "fertigstellen"],
+    [/Erzeuge \d+ deutsche|Deutsche Vorlage \d+ von/, "weitere deutsche Vorlagen"],
+    [/Fertig|Vorlagen \(DE\)/, ""],
+  ],
+  yt: [
+    [/Hole Video-Infos|Original:/, "Video laden"],
+    [/Lade Video|Wandle Video/, "Text besorgen (Untertitel oder Whisper)"],
+    [/Untertitel|Abschreiben|schreibe selbst ab/, "übersetzen"],
+    [/Übersetze|Übersetzer|Opus-MT|LLM/, "vertonen"],
+    [/^Fertig: \d+ Sätze$/, "vertonen"],
+    [/Sprecherwechsel|Vertone/, "deutsche Tonspur bauen"],
+    [/baue deutsche Tonspur/, "Tonspur ins Video setzen"],
+    [/Setze Tonspur/, "fertig – Video bereitstellen"],
+    [/^Fertig: .*Versatz/, ""],
+  ],
+};
+function nextFromLog(kind, line) {
+  for (const [rx, text] of NEXT_STEPS[kind] || []) if (rx.test(line)) return text;
+  return null;
+}
 // Meldungen aus Hintergrund-Aufträgen (Server-Log-Zeilen) übernehmen:
 // gleiche Zeile mit anderen Zahlen (Fortschritt) aktualisiert die vorige
-function statusFromJob(prefix, lines, seen) {
+function statusFromJob(prefix, lines, seen, raw) {
   for (const line of lines || []) {
     if (seen.has(line)) continue;
     seen.add(line);
     statusSet(prefix + ":" + line.replace(/\d+([.,]\d+)?/g, "#"), line);
   }
+  // nächster Schritt aus der letzten Meldung des Auftrags (ohne Namens-Vorsatz)
+  const last = (raw || [])[(raw || []).length - 1];
+  if (last !== undefined) {
+    const kind = prefix === "clone" ? "clone" : "yt";
+    const nxt = nextFromLog(kind, last);
+    if (nxt !== null) setNext(prefix, nxt);
+  }
 }
 window.statusSet = statusSet;
 window.statusFromJob = statusFromJob;
+window.setNext = setNext;
 let actionSeq = 0;  // jede neue Nachricht = neue Zeile
 
 let speakingMsg = null;
@@ -262,6 +317,14 @@ function connectWs() {
       case "progress":
         progress = msg;
         if (genRender) genRender(); else renderNowProgress();
+        setNext("progress", msg.total > 1 && msg.playing && msg.playing < msg.total
+          ? `Abschnitt ${msg.playing + 1} von ${msg.total}` + (msg.done > msg.playing ? " (fertig gerechnet)" : " (rechnet noch)")
+          : null);
+        break;
+      case "queue":
+        setNext("queue", msg.size > 0 && msg.next
+          ? `${msg.next.username}: ${msg.next.text}` + (msg.size > 1 ? ` (+${msg.size - 1} wartend)` : "")
+          : null);
         break;
       case "speak":
         stopGenerating();
@@ -274,6 +337,7 @@ function connectWs() {
         if (msg.perf) showPerf(msg.perf);
         if (speakingMsg) statusSet("done" + actionSeq, `Fertig: ${speakingMsg.username}`);
         speakingMsg = null;
+        setNext("progress", null);
         // fällt durch
       case "stop_audio":
         if (msg.type === "stop_audio" && (speakingMsg || genTimer)) statusSet("stop" + actionSeq, "Abgebrochen");
@@ -341,6 +405,8 @@ function applyStatus(s) {
   if (!testActive && s.test_active === true) { testActive = true; sayBusy = true; testSince = Date.now(); }
   updateSkipButton();
   updateSayButton();
+  if (typeof s.voice === "string") el.voice.dataset.active = s.voice;
+  if (typeof s.standard_voice === "string") stdVoiceKey = s.standard_voice;
   fillVoices(s.voices || []);
   if (s.workers) fillWorkers(s.workers);
   if (s.last_perf && !el.perf.textContent) showPerf(s.last_perf);
@@ -388,8 +454,36 @@ function fillStandardVoices(voices) {
   sel.value = list.some((v) => v.key === want) ? want : "";
 }
 
+// Knopf oben: Standardstimme (im Hintergrund warm) direkt verwenden
+let stdVoiceKey = "";
+let lastVoices = [];
+function updateStdButton() {
+  const btn = $("std-voice");
+  if (!btn) return;
+  const v = lastVoices.find((x) => x.key === stdVoiceKey);
+  if (!stdVoiceKey || !v) {
+    btn.disabled = true;
+    btn.classList.remove("active");
+    btn.textContent = "★ Keine Standardstimme festgelegt";
+    return;
+  }
+  const active = (el.voice.dataset.active || "") === stdVoiceKey;
+  btn.disabled = false;
+  btn.classList.toggle("active", active);
+  btn.textContent = `★ Standard: ${v.label}` + (active ? " · aktiv" : "");
+}
+$("std-voice").addEventListener("click", () => {
+  if (!stdVoiceKey) return;
+  el.voice.value = stdVoiceKey;
+  el.voice.dataset.selected = stdVoiceKey;
+  el.voice.dispatchEvent(new Event("change"));
+  applyNow($("std-voice"), "/api/apply/voice").then(updateStdButton);
+});
+
 function fillVoices(voices) {
+  lastVoices = voices;
   fillStandardVoices(voices);
+  updateStdButton();
   const sig = JSON.stringify(voices);
   const open = document.activeElement === el.voice;
   if (el.voice.dataset.sig === sig) {
@@ -572,6 +666,9 @@ function applyConfig(c) {
   $("warm_models").value = String(c.warm_models || 2);
   $("standard_voice").dataset.selected = c.standard_voice || "";
   $("standard_voice").dataset.saved = c.standard_voice || "";
+  stdVoiceKey = c.standard_voice || "";
+  el.voice.dataset.active = c.voice || "";
+  updateStdButton();
   $("standard_voice").value = c.standard_voice || "";
   voiceLabels = c.voice_labels || {};
   el.temperature.value = c.qwen_temperature ?? 0.9;
@@ -783,6 +880,8 @@ $("standard-apply").addEventListener("click", async () => {
   }
   hideError();
   sel.dataset.saved = sel.value;
+  stdVoiceKey = sel.value;
+  updateStdButton();
   if (!data.warming) { info.textContent = "keine Standardstimme"; btn.disabled = false; return; }
   info.textContent = "wird aufgewärmt …" + (data.note ? " " + data.note : "");
   // fertig, sobald der Server kein Aufwärmen mehr meldet
@@ -898,7 +997,8 @@ function showCloneStatus(job) {
     return;
   }
   const who = job.name ? `Stimme „${job.name}“: ` : "";
-  statusFromJob("clone", (job.log || []).map((l) => who + l), cloneSeen);
+  statusFromJob("clone", (job.log || []).map((l) => who + l), cloneSeen, job.log);
+  if (!job.running) setNext("clone", null);
   if (job.error && !cloneSeen.has("E:" + job.error)) {
     cloneSeen.add("E:" + job.error);
     statusSet("clone-err", who + "Fehler: " + job.error, true);

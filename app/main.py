@@ -105,6 +105,8 @@ def _status() -> dict:
         "channel": twitch.channel if twitch else None,
         "loading": state["loading"],
         "warming": tts.warming,
+        "voice": config.get("voice"),
+        "standard_voice": config.get("standard_voice") or "",
         "error": state["error"],
         "voices": available_voices(config.get("voice_labels"), config.get("voice_visibility")),
         "queue_size": speaker.queue_size,
