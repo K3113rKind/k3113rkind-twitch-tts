@@ -102,6 +102,8 @@ class ExtPool:
         self._next_id = 0
         self._started = False
         self._closed = False
+        # welche Stimmen jeder Prozess schon vorbereitet hat (Anzeige "Aufgewärmt")
+        self._warm: list[set] = [set() for _ in range(workers)]
 
     def start(self) -> None:
         with self._cond:
@@ -129,7 +131,46 @@ class ExtPool:
                 log.error("%s-Rechenprozess %d beendet (%s) – wird neu gestartet",
                           self.engine, i + 1, proc.error)
             proc = self._procs[i] = _Proc(self.engine, i, self.python)
+            self._warm[i] = set()
         return proc
+
+    @staticmethod
+    def fingerprint(args: dict) -> tuple:
+        ref = args.get("ref_wav")
+        try:
+            stamp = os.path.getmtime(ref) if ref else None
+        except OSError:
+            stamp = None
+        return (ref or args.get("speaker_id"), stamp)
+
+    def is_warm(self, args: dict) -> bool:
+        fp = self.fingerprint(args)
+        with self._cond:
+            return self._started and all(fp in w for w in self._warm)
+
+    def warm_count(self, args: dict) -> int:
+        fp = self.fingerprint(args)
+        with self._cond:
+            return sum(1 for w in self._warm if fp in w) if self._started else 0
+
+    def unload(self, args: dict) -> int:
+        """Vorbereitete Stimme in allen Prozessen vergessen (das Modell selbst
+        bleibt im Dienst geladen)."""
+        fp = self.fingerprint(args)
+        hit = 0
+        with self._cond:
+            for i, w in enumerate(self._warm):
+                if fp in w:
+                    w.discard(fp)
+                    proc = self._procs[i]
+                    if proc is not None and proc.alive():
+                        try:
+                            proc.p.stdin.write(json.dumps({"_forget": True, **args}) + "\n")
+                            proc.p.stdin.flush()
+                        except Exception:
+                            pass
+                    hit += 1
+        return hit
 
     def submit(self, args: dict, worker: int | None = None):
         """Blockierend (im Thread aufrufen)."""
@@ -159,6 +200,8 @@ class ExtPool:
             proc.p.stdin.write(json.dumps({"id": jid, **args}) + "\n")
             proc.p.stdin.flush()
             result = fut.result()
+            with self._cond:
+                self._warm[i].add(self.fingerprint(args))
             log.debug("%s: Auftrag in %.1f s", self.engine, time.perf_counter() - t0)
             return result
         finally:

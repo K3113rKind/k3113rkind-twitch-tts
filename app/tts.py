@@ -880,6 +880,9 @@ class TTS:
             return self._pools.get("qwen"), dict(
                 repo=spec["model"], speaker=spec.get("speaker"),
                 ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"))
+        if voices_mod.is_ext(voice_key):
+            return self._pools.get(spec["engine"]), dict(
+                ref_wav=spec.get("ref_wav"), speaker_id=spec.get("speaker_id"))
         return None, None
 
     def unload_voice(self, voice_key: str) -> int:
@@ -895,6 +898,11 @@ class TTS:
         vorbereitet? (warm, zuständig) – None ohne Rechenprozesse."""
         try:
             spec = voices_mod.VOICES[voice_key]
+            if voices_mod.is_ext(voice_key):
+                pool, args = self._pool_args(voice_key)
+                if pool is None or not hasattr(pool, "warm_count"):
+                    return None
+                return pool.warm_count(args), pool.workers
             if voices_mod.is_pocket(voice_key):
                 pool = self._pools.get("pocket")
                 if pool is None or not hasattr(pool, "_warm"):
@@ -1029,6 +1037,9 @@ class TTS:
             if voices_mod.is_pocket(voice_key):
                 self._warmup_pocket(voice_key)
                 return
+            if voices_mod.is_ext(voice_key):
+                self._warmup_ext(voice_key)
+                return
             if not voices_mod.is_qwen(voice_key):
                 log.info("Kein Aufwärmen: gewählte Stimme %s ist keine Qwen-/Pocket-Stimme", voice_key)
                 return
@@ -1071,6 +1082,30 @@ class TTS:
                 self._qwen.synthesize(text, spec["model"], spec.get("speaker"),
                                       spec.get("ref_wav"), spec.get("ref_txt"))
             log.info("Aufwärmen fertig in %.0f s", time.perf_counter() - t0)
+        except Exception as exc:  # Aufwärmen darf den Betrieb nie verhindern
+            log.warning("Aufwärmen fehlgeschlagen: %s", exc)
+        finally:
+            self.warming = False
+
+    def _warmup_ext(self, voice_key: str) -> None:
+        """Engines im eigenen Dienst (ZONOS3): Stimme in jedem Rechenprozess
+        einmal vorbereiten (eigene Stimmen werden dabei hochgeladen)."""
+        pool, args = self._pool_args(voice_key)
+        if pool is None:
+            pool = self.pool_for(voices_mod.VOICES[voice_key]["engine"])
+        if pool.is_warm(args):
+            log.info("Stimme %s ist schon warm – kein Aufwärmen nötig", voice_key)
+            return
+        self.warming = True
+        t0 = time.perf_counter()
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+
+            job = dict(args, text="Hallo.", ref_txt=None, ref_codes=None)
+            with ThreadPoolExecutor(pool.workers) as ex:
+                list(ex.map(lambda i: pool.submit(dict(job), worker=i), range(pool.workers)))
+            log.info("%s in %d Rechenprozess(en) vorbereitet in %.0f s", voice_key, pool.workers,
+                     time.perf_counter() - t0)
         except Exception as exc:  # Aufwärmen darf den Betrieb nie verhindern
             log.warning("Aufwärmen fehlgeschlagen: %s", exc)
         finally:

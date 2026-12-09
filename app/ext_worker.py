@@ -91,6 +91,11 @@ class ZonosEngine:
             "text": text, "language": "de", "stream": False, "format": "wav",
             "seed": self.seed, "speaker_embedding_id": speaker_id, "speaker_mode": self.mode})
 
+    def forget(self, job: dict) -> None:
+        ref = job.get("ref_wav")
+        for key in [k for k in self._ids if k[0] == ref]:
+            self._ids.pop(key, None)
+
     def synthesize(self, job: dict):
         import io
         import urllib.error
@@ -137,6 +142,10 @@ def main() -> None:
         if not line:
             continue
         job = json.loads(line)
+        if job.get("_forget"):  # Stimme vergessen, keine Antwort
+            if hasattr(engine, "forget"):
+                engine.forget(job)
+            continue
         try:
             t1 = time.perf_counter()
             samples, sr = engine.synthesize(job)

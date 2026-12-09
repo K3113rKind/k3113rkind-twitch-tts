@@ -31,7 +31,7 @@ from .stream import AudioStream
 from .tts import TTS
 from .twitch import TwitchChatClient
 from .voices import (pool_voices, DEFAULT_VOICE, KOKORO_STOCK_REPO, VOICES, available_voices, clone_keys, CLONE_PREFIXES,
-                     is_available, is_pocket, is_qwen, needs_download, ref_dir, sync_clone_voices,
+                     is_available, is_ext, is_pocket, is_qwen, needs_download, ref_dir, sync_clone_voices,
                      display_name, preview_text, speed_instruct, voice_catalog)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -112,7 +112,7 @@ def _warm_list(voices: list[dict]) -> list[dict]:
     """Aktuell aufgewärmte Qwen-/Pocket-Stimmen (für die Anzeige oben)."""
     out = []
     for v in voices:
-        if not (v.get("qwen") or v.get("pocket")):
+        if not (v.get("qwen") or v.get("pocket") or v.get("ext")):
             continue
         st = tts.warm_state(v["key"])
         if st and st[0] > 0:
@@ -316,7 +316,7 @@ async def apply_voice():
     speaker.skip()
     # Mehrere Qwen-Rechenprozesse: Modell gleich in allen laden, nicht erst
     # bei den ersten Nachrichten (je ~10 s Wartezeit)
-    if ((tts.pool_active and is_qwen(voice)) or is_pocket(voice)) and not tts.warming:
+    if ((tts.pool_active and is_qwen(voice)) or is_pocket(voice) or is_ext(voice)) and not tts.warming:
         asyncio.create_task(asyncio.to_thread(tts.warmup, voice))
     return _status()
 
@@ -930,7 +930,8 @@ def _warm_defaults(with_current: bool) -> None:
         order += _one_voice_per_model()
         voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
         order += [v["key"] for v in voices
-                  if v.get("custom") and (v.get("qwen") or v.get("pocket")) and v["key"] not in order
+                  if v.get("custom") and (v.get("qwen") or v.get("pocket") or v.get("ext"))
+                  and v["key"] not in order
                   and v["key"] not in (std, current)]
     if std and is_available(std) and (tts.keep_models > 1 or not with_current or std == current):
         order.append(std)

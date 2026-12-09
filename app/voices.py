@@ -502,7 +502,7 @@ def available_voices(custom: dict | None = None, visibility: dict | None = None)
         {"key": key, "label": display_name(key, custom), "default_label": clean_label(data["label"]),
          "name": display_name(key, custom, comment=False),
          "qwen": is_qwen(key), "styleable": data.get("engine") == "qwen",
-         "pocket": is_pocket(key), "custom": data.get("group") == "Eigene Stimmen"}
+         "pocket": is_pocket(key), "ext": is_ext(key), "custom": data.get("group") == "Eigene Stimmen"}
         for key, data in list(VOICES.items())
         if is_visible(key, visibility) and is_available(key)
     ]
