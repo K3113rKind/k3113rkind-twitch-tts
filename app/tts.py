@@ -196,6 +196,9 @@ def _install_eos_hold(model) -> None:
                 self.left = torch.full((scores.shape[0],), -1, dtype=torch.long, device=scores.device)
             p_eos = torch.softmax(scores.float(), dim=-1)[:, eos]
             trigger = (self.left < 0) & (p_eos > 0.3)
+            if bool(trigger.any()):
+                log.info("EOS-Hold: Modell will enden (p=%.2f) – Ende um %d Frame(s) verschoben",
+                         float(p_eos.max()), QWEN_EOS_HOLD)
             self.left = torch.where(trigger, torch.full_like(self.left, QWEN_EOS_HOLD), self.left)
             hold = self.left > 0
             if bool(hold.any()):
@@ -212,6 +215,7 @@ def _install_eos_hold(model) -> None:
         return original(*args, logits_processor=procs, **kwargs)
 
     talker.generate = generate
+    log.info("EOS-Hold aktiv (%d Frame)", QWEN_EOS_HOLD)
 
 
 # Aufwärmen im Hintergrund (Neustart, Häkchen): höchstens so viele Prozesse
@@ -628,9 +632,17 @@ class QwenEngine:
                 # Füllzeichen hinter dem Satzende und/oder anderem Startwert –
                 # und den ersten vollständigen Versuch nehmen.
                 def ending_ok(w, r) -> bool:
+                    dur = len(w[0]) / int(r)
+                    if dur >= _qwen_token_budget(chunk) / QWEN_STEPS_PER_SECOND - 0.5:
+                        log.info("Satzende: Versuch lief bis zum Zeitlimit (%.1f s) – verworfen", dur)
+                        return False  # Kauderwelsch statt Ende, nie nehmen
                     if klang.abrupt_end(w[0], int(r)):
+                        log.info("Satzende: endet auf vollem Pegel (%.1f s)", dur)
                         return False
-                    return endcheck.complete(w[0], int(r), chunk) is not False
+                    res = endcheck.complete(w[0], int(r), chunk)
+                    log.info("Satzende-Prüfung (Spracherkennung): %s",
+                             {True: "vollständig", False: "unvollständig", None: "nicht geprüft"}[res])
+                    return res is not False
 
                 if not QWEN_END_FIX and not ending_ok(wavs, sr):
                     log.warning("Abschnitt %d/%d: letztes Wort unvollständig (»…%s«) – neu",

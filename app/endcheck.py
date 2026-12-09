@@ -37,6 +37,7 @@ def _load():
     global _model, _failed
     with _lock:
         if _model is None and not _failed:
+            log.info("Satzende-Prüfung: lade Whisper-Modell %s …", MODEL)
             try:
                 from faster_whisper import WhisperModel
 
