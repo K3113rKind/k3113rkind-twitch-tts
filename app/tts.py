@@ -178,7 +178,7 @@ QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
 # Klonen; Presets/VoiceDesign bekommen den ganzen Satz). Mit dem ganzen Satz
 # weiß das Modell, wo er endet. 0 = Verhalten wie bisher.
 # Füllsatz hinter jedem Abschnitt, der danach wieder abgeschnitten wird (leer = aus)
-QWEN_FILLER = os.environ.get("QWEN_FILLER", " Alles klar.")
+QWEN_FILLER = (" " + os.environ.get("QWEN_FILLER", "Alles klar.").strip()).rstrip()
 QWEN_CLONE_NONSTREAM = os.environ.get("QWEN_CLONE_NONSTREAM", "1").strip() not in ("0", "false", "no", "")
 QWEN_END_RETRIES = max(0, int(os.environ.get("QWEN_END_RETRIES", "2") or 0))
 # Weiches Ende jedes Abschnitts (ms), gegen das harte Abschalten am Satzende

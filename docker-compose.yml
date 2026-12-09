@@ -48,7 +48,7 @@ services:
       - QWEN_CLONE_NONSTREAM=${QWEN_CLONE_NONSTREAM:-1}
       # Füllsatz hinter jedem Qwen-Abschnitt, wird wieder abgeschnitten – das echte
       # letzte Wort liegt so nicht mehr am Ende (leer = aus)
-      - QWEN_FILLER=${QWEN_FILLER- Alles klar.}
+      - QWEN_FILLER=${QWEN_FILLER-Alles klar.}
       # Eigene Stimmen schneller, aber ungenauer (nur Stimm-Fingerabdruck, 1 = an)
       - QWEN_CLONE_FAST=${QWEN_CLONE_FAST:-0}
       # Eigene Stimmen: neu erzeugen, wenn das Ergebnis nicht nach der Vorlage
