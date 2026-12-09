@@ -370,8 +370,8 @@ async def preview(request: Request):
     if asked:
         if not is_available(voice):
             raise HTTPException(400, "Diese Stimme ist gerade nicht verfügbar.")
-        return await say({"text": preview_text(voice), "voice": voice})
-    return await say({"text": preview_text(voice)})
+        return await say({"text": preview_text(voice), "voice": voice, "nocache": True})
+    return await say({"text": preview_text(voice), "nocache": True})
 
 
 # ------------------------------------------------- Stimmenübersicht
@@ -931,7 +931,8 @@ async def say(body: dict):
             prebuffer = max(0, min(6, int(raw_pb)))
         except (TypeError, ValueError):
             raise HTTPException(400, "Ungültiger Wert für den Vorlauf.")
-    await speaker.say_text(text, prebuffer, voice if body.get("voice") else None)
+    await speaker.say_text(text, prebuffer, voice if body.get("voice") else None,
+                           nocache=bool(body.get("nocache")))
     return {"ok": True, "queue_size": speaker.queue_size}
 
 
@@ -1664,10 +1665,15 @@ async def share_synthesize(request: Request, body: dict):
         raise HTTPException(400, "Kein Text.")
     if voice not in (config.get("shared_published") or []):
         raise HTTPException(403, "Diese Stimme ist nicht freigegeben.")
-    return await _synthesize_wav(voice, text, speed, "Freigabe")
+    # Hörprobe der Freunde-Instanz (fester Satz): nie in den Zwischenspeicher
+    from .voices import PREVIEW_TEXT
+
+    return await _synthesize_wav(voice, text, speed, "Freigabe",
+                                 cache=text not in PREVIEW_TEXT.values())
 
 
-async def _synthesize_wav(voice: str, text: str, speed: float, source: str) -> Response:
+async def _synthesize_wav(voice: str, text: str, speed: float, source: str,
+                          cache: bool = True) -> Response:
     """Text komplett erzeugen und als WAV (mono, 16 bit) liefern."""
     sync_clone_voices()
     if voice not in VOICES or not is_available(voice):
@@ -1682,7 +1688,7 @@ async def _synthesize_wav(voice: str, text: str, speed: float, source: str) -> R
     t0 = time.perf_counter()
     async with share_lock:
         try:
-            jobs = [asyncio.to_thread(tts.synthesize, c, voice, speed, temperature, instruct)
+            jobs = [asyncio.to_thread(tts.synthesize, c, voice, speed, temperature, instruct, cache)
                     for c in chunks]
             if tts.parallel(voice):
                 results = await asyncio.gather(*jobs)

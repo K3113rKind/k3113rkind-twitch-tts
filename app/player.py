@@ -54,6 +54,7 @@ class QueuedMessage:
     # (0 = direkt, 1–6, -1 = komplett; None = alte Automatik)
     prebuffer: int | None = None
     voice: str | None = None  # feste Stimme für diese Nachricht (sonst Einstellung)
+    nocache: bool = False  # Hörprobe: nie in den Zwischenspeicher (immer frisch rechnen)
     llm_pending: bool = False  # wird gerade vom Chat-LLM aufbereitet
 
 
@@ -225,13 +226,14 @@ class ChatSpeaker:
         self._maybe_prefetch()
         await self._push_queue_state()
 
-    async def say_text(self, text: str, prebuffer: int | None = None, voice: str | None = None) -> None:
+    async def say_text(self, text: str, prebuffer: int | None = None, voice: str | None = None,
+                       nocache: bool = False) -> None:
         """Testtext aus der GUI vorlesen – ohne Twitch, ohne Filter, Cooldown
         und Queue-Limit, ohne Namensansage. Reiht sich normal in die
         Warteschlange ein, läuft also nie über eine Chat-Nachricht drüber."""
         self.start()
         self._queue.append(QueuedMessage(username="Test", text=text, raw=True, prebuffer=prebuffer,
-                                         voice=voice))
+                                         voice=voice, nocache=nocache))
         self._queue_event.set()
         self._maybe_prefetch()
         await self._push_queue_state()
@@ -543,6 +545,8 @@ class ChatSpeaker:
         for m, chunks, voice in candidates:
             if free <= 0:
                 break
+            if m.nocache:
+                continue  # Hörprobe: nicht vorab in den Zwischenspeicher rechnen
             m.batched = True
             # alle Abschnitte der Nachricht gleichzeitig anstoßen; Reihenfolge
             # bei den Prozessen: ältere Nachricht zuerst, darin Satz für Satz
@@ -590,7 +594,8 @@ class ChatSpeaker:
             prio = (msg.arrived, chunks.index(chunk))
             return asyncio.ensure_future(
                 asyncio.to_thread(with_priority, prio, self.tts.synthesize,
-                                  chunk, voice, speed, temperature, instruct)
+                                  chunk, voice, speed, temperature, instruct,
+                                  cache=not msg.nocache)
             )
 
         totals = {"compute": 0.0, "load": 0.0, "audio": 0.0, "decode": 0.0,

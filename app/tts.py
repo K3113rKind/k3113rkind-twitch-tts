@@ -1334,7 +1334,7 @@ class TTS:
 
     def synthesize(self, text: str, voice_key: str, speed: float = 1.0,
                    temperature: float | None = None,
-                   instruct: str | None = None) -> SynthesisResult:
+                   instruct: str | None = None, cache: bool = True) -> SynthesisResult:
         from . import pronounce
 
         text = pronounce.apply(text)  # Aussprache-Liste – für alle Engines und Wege
@@ -1360,6 +1360,9 @@ class TTS:
                 compute_seconds=time.perf_counter() - t0,
                 load_seconds=t0 - t_load,
             )
+        if self._cached_path(voice_key) and not cache:
+            # Hörprobe: immer frisch rechnen, nichts speichern
+            return self._qwen_compute(voice_key, spec, text, temperature, instruct)
         if self._cached_path(voice_key):
             # Qwen kennt keine Sprechgeschwindigkeit – der Regler wirkt hier nicht.
             # Cache-Schlüssel enthält bei eigenen Stimmen die Änderungszeit der
