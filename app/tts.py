@@ -897,10 +897,11 @@ class TTS:
         except Exception:
             return None
 
-    def set_keep_models(self, n: int) -> None:
-        """Wie viele Modelle je Rechenprozess warm bleiben (1–3). Weniger als
-        vorher: überzählige verschwinden beim nächsten Modellwechsel."""
-        self.keep_models = max(1, min(3, int(n)))
+    def set_keep_models(self, n: int, all_models: bool = False) -> None:
+        """Wie viele Modelle je Rechenprozess warm bleiben (1–3, mit
+        all_models: alle). Weniger als vorher: überzählige verschwinden beim
+        nächsten Modellwechsel. Die RAM-Grenze (QWEN_RAM_GB) gilt weiter."""
+        self.keep_models = 8 if all_models else max(1, min(3, int(n)))
         with self._pool_lock:
             for engine, pool in self._pools.items():
                 if hasattr(pool, "keep"):

@@ -148,13 +148,15 @@ async def get_config():
 @app.put("/api/config")
 async def put_config(changes: dict):
     try:
-        before = (config.get("warm_models"), config.get("standard_voice"))
+        before = (config.get("warm_models"), config.get("standard_voice"), config.get("warm_all"))
         config.update(changes)
-        after = (config.get("warm_models"), config.get("standard_voice"))
-        if after[0] != before[0]:
-            tts.set_keep_models(after[0])
+        after = (config.get("warm_models"), config.get("standard_voice"), config.get("warm_all"))
+        if after[0] != before[0] or after[2] != before[2]:
+            tts.set_keep_models(after[0], bool(after[2]))
         if after != before:
             tts.set_standard_voice(after[1])
+        if after[2] and not before[2] and os.environ.get("QWEN_WARMUP", "1") != "0":
+            asyncio.create_task(asyncio.to_thread(_warm_defaults, False))
         return _public_config()
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"Ungültiger Wert: {exc}")
@@ -789,10 +791,28 @@ async def warmup_on_start():
     asyncio.get_running_loop().set_default_executor(
         ThreadPoolExecutor(max_workers=int(os.environ.get("APP_THREADS", "128") or 128)))
     asyncio.create_task(_friends_cleanup_loop())
-    tts.set_keep_models(config.get("warm_models") or 2)
+    tts.set_keep_models(config.get("warm_models") or 2, bool(config.get("warm_all")))
     if os.environ.get("QWEN_WARMUP", "1") == "0":
         return
     asyncio.create_task(asyncio.to_thread(_warm_defaults, True))
+
+
+def _one_voice_per_model() -> list[str]:
+    """Je Qwen-/Pocket-Modell eine sichtbare Stimme (bevorzugt eigene), über
+    die das Modell in allen Rechenprozessen geladen wird ("Alle Modelle")."""
+    seen: dict[str, str] = {}
+    voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
+    for v in sorted(voices, key=lambda v: not v.get("custom")):
+        spec = VOICES.get(v["key"], {})
+        if v.get("qwen"):
+            model = spec.get("model")
+        elif v.get("pocket"):
+            model = "pocket:" + str(spec.get("language"))
+        else:
+            continue
+        if model and model not in seen:
+            seen[model] = v["key"]
+    return list(seen.values())
 
 
 def _warm_defaults(with_current: bool) -> None:
@@ -803,6 +823,8 @@ def _warm_defaults(with_current: bool) -> None:
     tts.set_standard_voice(std)
     current = config.get("voice")
     order = []
+    if config.get("warm_all"):
+        order += _one_voice_per_model()
     if std and is_available(std) and (tts.keep_models > 1 or not with_current or std == current):
         order.append(std)
     if with_current and current and current not in order:

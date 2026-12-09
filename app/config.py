@@ -58,6 +58,8 @@ DEFAULTS: dict[str, Any] = {
     # Modelle je Rechenprozess warm halten (1–3) und Standardstimme, die im
     # Hintergrund warm bleibt und nach einem Neustart aufgewärmt wird
     "warm_models": 2,
+    # Nach Neustart alle genutzten Modelle in jedem Rechenprozess laden (viel RAM)
+    "warm_all": False,
     "standard_voice": "",
     # Aussprache-Liste: eine Regel pro Zeile, "Wort = so gesprochen"
     "pronunciations": "",
@@ -172,6 +174,8 @@ class ConfigStore:
                 value = str(value).strip()[:300]
             elif key == "warm_models":
                 value = max(1, min(3, int(value)))
+            elif key == "warm_all":
+                value = bool(value)
             elif key == "standard_voice":
                 value = str(value or "").strip()[:120]
             elif key == "pronunciations":

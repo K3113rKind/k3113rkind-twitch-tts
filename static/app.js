@@ -651,6 +651,7 @@ function collectConfig() {
     bot_blocklist: el.blocklist.value.split("\n").map((s) => s.trim()).filter(Boolean),
     pronunciations: $("pronunciations").value,
     warm_models: Number($("warm_models").value),
+    warm_all: $("warm_all").checked,
     qwen_temperature: parseFloat(el.temperature.value),
     qwen_style: el.style.value,
     qwen_tempo: el.tempo.value,
@@ -694,6 +695,8 @@ function applyConfig(c) {
   el.blocklist.value = c.bot_blocklist.join("\n");
   $("pronunciations").value = c.pronunciations || "";
   $("warm_models").value = String(c.warm_models || 2);
+  $("warm_all").checked = !!c.warm_all;
+  $("warm_models").disabled = !!c.warm_all;
   $("standard_voice").dataset.selected = c.standard_voice || "";
   $("standard_voice").dataset.saved = c.standard_voice || "";
   stdVoiceKey = c.standard_voice || "";
@@ -884,6 +887,10 @@ el.sayDelayed.addEventListener("click", () => sayTest(el.sayPrebuffer.value));
 // Aussprache-Liste: speichern bei Änderung, Probe mit der eingestellten Stimme
 $("pronunciations").addEventListener("change", saveConfig);
 $("warm_models").addEventListener("change", saveConfig);
+$("warm_all").addEventListener("change", () => {
+  $("warm_models").disabled = $("warm_all").checked;
+  saveConfig();
+});
 // Standardstimme: Auswahl merken, erst „Übernehmen & aufwärmen“ speichert
 $("standard_voice").addEventListener("change", () => {
   const sel = $("standard_voice");
