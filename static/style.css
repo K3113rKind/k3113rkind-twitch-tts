@@ -505,3 +505,10 @@ a.btn-secondary.hidden { display: none; }
 .activity .twitch-actions .btn-unlock { display: block; width: auto; margin: 0; padding: 0.5rem 0.4rem; font-size: 0.85rem; }
 .activity .twitch-actions .btn-unlock.hidden { display: none; }
 .activity .twitch-actions:has(#audio-unlock:not(.hidden)) #emergency { display: none; }
+
+.ov-warmbar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: -0.1rem 0 0.45rem; }
+.ov-warmbar #ov-warm-marked { width: auto; padding: 0.35rem 0.8rem; }
+.ov-warmbar .ov-unload-all { margin: 0; }
+.ov-mark { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.78rem; color: var(--muted); margin: 0 0 0 auto; font-weight: 400; cursor: pointer; }
+.ov-mark input { width: auto; margin: 0; }
+.ov-head .ov-mark + .ov-x { margin-left: 0.4rem; }

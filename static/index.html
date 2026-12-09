@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=50">
+<link rel="stylesheet" href="/static/style.css?v=51">
 </head>
 <body>
 <main class="panel">
@@ -66,9 +66,12 @@
           </label>
           <button id="ov-dir" type="button" class="btn-secondary" title="Reihenfolge umdrehen">↓</button>
         </div>
-        <div id="ov-unload-all" class="ov-unload-all hidden"></div>
+        <div class="ov-warmbar">
+          <button id="ov-warm-marked" type="button" class="btn-secondary" title="Alle Stimmen mit Häkchen „warm“ jetzt aufwärmen">♨ Markierte aufwärmen <span id="ov-marked-count" class="muted"></span></button>
+          <div id="ov-unload-all" class="ov-unload-all hidden"></div>
+        </div>
         <div id="ov-list" class="ov-list"></div>
-        <p class="hint">Grün = aufgewärmt (sofort bereit, ✕ entlädt), lila = aktiv, ★ = Standardstimme. Sterne anklicken = eigene Bewertung (nochmal klicken entfernt sie); angezeigt wird der Schnitt aus dieser und der Freunde-Instanz. Kommentare gelten nur hier und stehen in Klammern hinter dem Namen. Gezeigt werden die unter „Stimmen verwalten“ aktivierten Stimmen.</p>
+        <p class="hint">Grün = aufgewärmt (sofort bereit, ✕ entlädt), lila = aktiv, ★ = Standardstimme. Häkchen „warm“ = wird mit „Markierte aufwärmen“ (und auf Wunsch nach jedem Neustart) aufgewärmt. Sterne anklicken = eigene Bewertung (nochmal klicken entfernt sie); angezeigt wird der Schnitt aus dieser und der Freunde-Instanz. Kommentare gelten nur hier und stehen in Klammern hinter dem Namen. Gezeigt werden die unter „Stimmen verwalten“ aktivierten Stimmen.</p>
       </details>
     </div>
   </section>
@@ -361,14 +364,14 @@
       <button id="standard-apply" type="button" class="btn-secondary">Übernehmen &amp; aufwärmen</button>
       <span id="standard-info" class="muted"></span>
     </div>
-    <label class="check"><input type="checkbox" id="warm_all"> Alle Modelle warm halten <span class="muted">(nach Neustart jedes genutzte Modell in jedem Prozess laden – viel RAM, nur wenn genug da ist)</span></label>
-    <p class="hint">Warm halten gilt ab 2 Rechenprozessen: Jeder Prozess behält die zuletzt genutzten Modelle (z. B. Qwen 1.7B + 0.6B, eigene Stimme + Preset, Pocket + Pocket 24L), statt beim Wechsel neu zu laden. Stimmen desselben Modells bleiben ohnehin warm. RAM je Prozess und Modell grob: 1.7B ~10 GB, 0.6B ~3,5 GB, Pocket ~2 GB. Reicht der RAM nicht, wird wie früher erst freigeräumt. Die Standardstimme wird nach Neustart und Not-Aus aufgewärmt und als Letzte verdrängt. „Alle Modelle warm halten“ lädt nach Neustart und Not-Aus zusätzlich jedes Modell, zu dem es eine sichtbare Stimme gibt, in alle zuständigen Prozesse (1.7B nur in die großen) und verdrängt nichts mehr – nur die RAM-Grenze (QWEN_RAM_GB) gilt weiter. Für Rechner mit wenig RAM ausschalten.</p>
+    <label class="check"><input type="checkbox" id="warm_all"> Markierte Stimmen nach Neustart aufwärmen und warm halten <span class="muted">(Häkchen „warm“ in der Stimmenliste; nichts wird verdrängt – viel RAM, nur wenn genug da ist)</span></label>
+    <p class="hint">Warm halten gilt ab 2 Rechenprozessen: Jeder Prozess behält die zuletzt genutzten Modelle (z. B. Qwen 1.7B + 0.6B, eigene Stimme + Preset, Pocket + Pocket 24L), statt beim Wechsel neu zu laden. Stimmen desselben Modells bleiben ohnehin warm. RAM je Prozess und Modell grob: 1.7B ~10 GB, 0.6B ~3,5 GB, Pocket ~2 GB. Reicht der RAM nicht, wird wie früher erst freigeräumt. Die Standardstimme wird nach Neustart und Not-Aus aufgewärmt und als Letzte verdrängt. „Markierte Stimmen … aufwärmen“ wärmt nach Neustart und Not-Aus die in der Stimmenliste markierten Stimmen auf und verdrängt nichts mehr – nur die RAM-Grenze (QWEN_RAM_GB) gilt weiter. Für Rechner mit wenig RAM ausschalten.</p>
     <p class="hint">Mehrere Prozesse rechnen mehrere Chat-Nachrichten gleichzeitig – hilfreich, wenn sich bei vollem Chat eine Warteschlange bildet. Eine einzelne Nachricht wird dadurch nicht schneller. Jeder Prozess lädt das Modell selbst: Qwen 0.6B braucht ca. 3 GB RAM pro Prozess, 1.7B ca. 7–8 GB. „Anwenden“ startet die Prozesse neu, eine gerade gesprochene Nachricht wird dabei abgebrochen.</p>
     </div>
   </details>
 </main>
 <script src="/static/app.js?v=74"></script>
 <script src="/static/youtube.js?v=11"></script>
-<script src="/static/overview.js?v=4"></script>
+<script src="/static/overview.js?v=5"></script>
 </body>
 </html>

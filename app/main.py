@@ -374,10 +374,33 @@ async def voices_overview(rater: str = ""):
     voices = await asyncio.to_thread(available_voices, config.get("voice_labels"),
                                      config.get("voice_visibility"))
     comments = config.get("voice_comments") or {}
+    marked = set(config.get("warm_voices") or [])
     return {"voices": [
         {"key": v["key"], "name": v["name"], "comment": comments.get(v["key"], ""),
-         "custom": v["custom"], **ratings.summary(v["key"], rater)}
+         "custom": v["custom"], "marked": v["key"] in marked, **ratings.summary(v["key"], rater)}
         for v in voices]}
+
+
+@app.post("/api/voices/mark")
+async def voices_mark(body: dict):
+    """Stimme zum Aufwärmen markieren ({"voice": key, "on": bool})."""
+    voice = str(body.get("voice") or "")
+    if voice not in VOICES:
+        raise HTTPException(404, "Unbekannte Stimme.")
+    marked = set(config.get("warm_voices") or [])
+    (marked.add if body.get("on") else marked.discard)(voice)
+    config.update({"warm_voices": sorted(marked)})
+    return {"ok": True, "count": len(marked)}
+
+
+@app.post("/api/warm_marked")
+async def warm_marked():
+    """Markierte Stimmen jetzt aufwärmen (im Hintergrund, nacheinander)."""
+    keys = _marked_voices()
+    if not keys:
+        raise HTTPException(400, "Keine Stimme markiert – Häkchen „warm“ in der Liste setzen.")
+    asyncio.create_task(asyncio.to_thread(_warm_voices, keys))
+    return {"ok": True, "count": len(keys)}
 
 
 @app.post("/api/voices/rate")
@@ -915,22 +938,21 @@ async def warmup_on_start():
     asyncio.create_task(asyncio.to_thread(_warm_defaults, True))
 
 
-def _one_voice_per_model() -> list[str]:
-    """Je Qwen-/Pocket-Modell eine sichtbare Stimme (bevorzugt eigene), über
-    die das Modell in allen Rechenprozessen geladen wird ("Alle Modelle")."""
-    seen: dict[str, str] = {}
-    voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
-    for v in sorted(voices, key=lambda v: not v.get("custom")):
-        spec = VOICES.get(v["key"], {})
-        if v.get("qwen"):
-            model = spec.get("model")
-        elif v.get("pocket"):
-            model = "pocket:" + str(spec.get("language"))
-        else:
-            continue
-        if model and model not in seen:
-            seen[model] = v["key"]
-    return list(seen.values())
+def _marked_voices() -> list[str]:
+    """In der Stimmenliste zum Aufwärmen markierte Stimmen, die es gibt."""
+    return [k for k in config.get("warm_voices") or [] if k in VOICES and is_available(k)]
+
+
+def _warm_voices(keys: list[str]) -> None:
+    """Nacheinander aufwärmen; Kokoro lädt nur sein Stimmpaket (klein)."""
+    for key in keys:
+        try:
+            if is_qwen(key) or is_pocket(key) or is_ext(key):
+                tts.warmup(key)
+            else:
+                tts.load(key)
+        except Exception as exc:
+            log.info("Aufwärmen von %s nicht möglich: %s", key, exc)
 
 
 def _warm_defaults(with_current: bool) -> None:
@@ -941,32 +963,14 @@ def _warm_defaults(with_current: bool) -> None:
     tts.set_standard_voice(std)
     current = config.get("voice")
     order = []
-    if config.get("warm_all"):
-        # erst jedes Modell (über eine Stimme), dann alle übrigen eigenen
-        # Stimmen – deren Vorlagen kosten nur Sekunden und wenige MB
-        order += _one_voice_per_model()
-        voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
-        # alle sichtbaren Stimmen, die eine Vorbereitung brauchen (Qwen-Presets
-        # nicht: bereit, sobald ihr Modell geladen ist)
-        order += [v["key"] for v in voices
-                  if (v.get("pocket") or v.get("ext")
-                      or (v.get("qwen") and VOICES[v["key"]].get("ref_wav")))
-                  and v["key"] not in order
-                  and v["key"] not in (std, current)]
+    if config.get("warm_all"):  # markierte Stimmen nach dem Neustart mit aufwärmen
+        order += [k for k in _marked_voices() if k not in (std, current)]
     if std and is_available(std) and (tts.keep_models > 1 or not with_current or std == current):
         order.append(std)
     if with_current and current and current not in order:
         order.append(current)
-    for voice in order:
-        tts.warmup(voice)
-    if config.get("warm_all"):
-        # Kokoro: Stimmpakete laden (klein, im Hauptprozess)
-        for v in available_voices(config.get("voice_labels"), config.get("voice_visibility")):
-            if not (v.get("qwen") or v.get("pocket") or v.get("ext")):
-                try:
-                    tts.load(v["key"])
-                except Exception as exc:
-                    log.info("Kokoro %s nicht geladen: %s", v["key"], exc)
+    _warm_voices(order)
+
 
 
 # ------------------------------------------------- eigene Stimme erzeugen
