@@ -501,7 +501,9 @@ class QwenPool:
 
         def run() -> None:
             try:
-                with_priority((time.monotonic() + 86400, 0), self.submit, args, i)
+                # gleich als Nächstes (nicht hinter allen Aufträgen): die
+                # Standardstimme soll beim Wählen nie erst aufwärmen müssen
+                with_priority((time.monotonic(), 0), self.submit, args, i)
             except Exception as exc:
                 log.info("%s: Standardstimme in Prozess %d nicht wieder geladen: %s",
                          self.engine, i + 1, exc)

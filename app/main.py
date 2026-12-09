@@ -972,17 +972,17 @@ def _warm_voices(keys: list[str]) -> None:
 
 
 def _warm_defaults(with_current: bool) -> None:
-    """Standardstimme aufwärmen (bleibt im Hintergrund warm) und – nach dem
-    Start – die zuletzt gewählte Stimme. Diese zuletzt, damit sie bei nur
-    einem warmen Modell die aktive ist."""
+    """Zuerst die Standardstimme (bleibt im Hintergrund warm), dann die
+    markierten Stimmen, nach dem Start zuletzt die zuletzt gewählte – damit
+    sie bei nur einem warmen Modell die aktive ist."""
     std = config.get("standard_voice") or ""
     tts.set_standard_voice(std)
     current = config.get("voice")
     order = []
-    if config.get("warm_all"):  # markierte Stimmen nach dem Neustart mit aufwärmen
-        order += [k for k in _marked_voices() if k not in (std, current)]
     if std and is_available(std) and (tts.keep_models > 1 or not with_current or std == current):
         order.append(std)
+    if config.get("warm_all"):  # markierte Stimmen nach dem Neustart mit aufwärmen
+        order += [k for k in _marked_voices() if k not in (std, current)]
     if with_current and current and current not in order:
         order.append(current)
     _warm_voices(order)
