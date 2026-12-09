@@ -101,7 +101,7 @@
       size.className = "ov-size";
       size.textContent = sizeRank(v.key)[1];
       head.append(nm, size);
-      if (w && v.key !== stdKey) {  // Standardstimme bleibt immer warm
+      if (w && v.key !== stdKey && unloadAll) {  // Standardstimme bleibt immer warm; ✕ nur auf der Admin-Instanz
         const x = document.createElement("button");
         x.type = "button";
         x.className = "ov-x";
@@ -210,18 +210,35 @@
     }
   }
 
+  // Rückmeldung im Aktivitätsfenster oben (statusSet aus app.js)
+  function activity(key, text, err = false) {
+    if (typeof statusSet === "function") statusSet(key, text, err);
+  }
+
   async function preview(v, btn) {
     btn.disabled = true;
+    btn.textContent = "…";
+    const key = "ovprev:" + v.key + ":" + Date.now();
+    activity(key, `Hörprobe wird vorbereitet: ${v.name} …`);
     try {
       if (typeof ensureAudio === "function") ensureAudio();
       const res = await fetch("/api/preview", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: v.key }),
       });
+      const b = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const b = await res.json().catch(() => ({}));
+        activity(key, `Hörprobe ${v.name}: ${b.detail || "fehlgeschlagen"}`, true);
         if (typeof showError === "function") showError(b.detail || "Hörprobe fehlgeschlagen.");
+      } else {
+        // Admin reiht die Hörprobe ein (läuft danach), Freunde-Instanz antwortet nach dem Abspielen
+        activity(key, "queue_size" in b ? `Hörprobe eingereiht: ${v.name}` : `Hörprobe fertig: ${v.name}`);
       }
-    } finally { btn.disabled = false; }
+    } catch (e) {
+      activity(key, `Hörprobe ${v.name}: ${e}`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "▶";
+    }
   }
 
   function select(v) {

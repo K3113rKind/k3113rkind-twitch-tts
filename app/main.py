@@ -45,9 +45,36 @@ def _ratings_peer():
     return (url + "/api/share/ratings", {"Authorization": f"Bearer {key}"}) if url and key else None
 
 
+# Aufgewärmte Stimmen (grün in der Liste): lokale Kokoro-Stimmen mit geladenem
+# Stimmpaket, freigegebene laut Administrativ-Instanz (alle 20 s abgefragt)
+remote_warm: dict = {"list": []}
+
+
+def _warm_list() -> list[dict]:
+    out = [{"key": k, "warm": 1, "of": 1} for k in list(tts._packs)]
+    out += [{**w, "key": remote.PREFIX + w["key"]} for w in remote_warm["list"]]
+    return out
+
+
+async def _remote_warm_loop() -> None:
+    import httpx
+
+    while True:
+        url, key = (config.get("remote_url") or "").rstrip("/"), config.get("remote_key")
+        if url and key:
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=3)) as client:
+                    r = await client.get(url + "/api/share/warm", headers={"Authorization": f"Bearer {key}"})
+                remote_warm["list"] = r.json().get("warm", []) if r.status_code == 200 else []
+            except Exception:
+                remote_warm["list"] = []
+        await asyncio.sleep(20)
+
+
 @app.on_event("startup")
 async def _start_ratings_sync():
     asyncio.create_task(ratings_mod.sync_loop(ratings, _ratings_peer))
+    asyncio.create_task(_remote_warm_loop())
 reader = TextReader(config, tts, broadcaster, audio_stream)
 
 state: dict = {"twitch": None, "error": None, "loading": False}
@@ -84,6 +111,7 @@ def _status() -> dict:
         "error": state["error"],
         "voices": available_voices(),
         "voice": config.get("voice"),
+        "warm": _warm_list(),
         "queue_size": speaker.queue_size,
         "listeners": broadcaster.count,
         "stream_listeners": audio_stream.listener_count,
