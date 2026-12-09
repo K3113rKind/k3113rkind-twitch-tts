@@ -175,7 +175,7 @@ QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
 # Neuversuche, wenn das letzte Wort fehlt (Pegel- oder Spracherkennungs-Prüfung)
 QWEN_END_RETRIES = max(0, int(os.environ.get("QWEN_END_RETRIES", "2") or 0))
 # Weiches Ende jedes Abschnitts (ms), gegen das harte Abschalten am Satzende
-QWEN_FADE_MS = float(os.environ.get("QWEN_FADE_MS", "60") or 0)
+QWEN_FADE_MS = float(os.environ.get("QWEN_FADE_MS", "15") or 0)
 
 
 def _install_eos_hold(model) -> None:
@@ -227,8 +227,12 @@ WARM_BG_PARALLEL = max(1, int(os.environ.get("WARM_BG_PARALLEL", "2") or 2))
 
 
 def _fade_speech_end(audio, fade: int, floor: float = 0.002):
-    """Letzte Sprache weich ausblenden: Ende = letzte Stelle über `floor`
-    (ca. -54 dBFS); davor `fade` Samples Cosinus-Rampe, danach Stille."""
+    """Hartes Sprachende glätten, ohne den letzten Laut zu kürzen.
+
+    Am Ende der Sprache (letzte Stelle über `floor`) setzt Qwen oft einen
+    kurzen Knackser (~15 ms, deutlich lauter als das Ausklingen davor) –
+    der wird abgeschnitten. Danach nur eine kurze Rampe (`fade` Samples) und
+    Stille. Das Ausklingen des letzten Vokals bleibt erhalten."""
     import numpy as np
 
     if fade <= 1 or len(audio) == 0:
@@ -237,8 +241,16 @@ def _fade_speech_end(audio, fade: int, floor: float = 0.002):
     if len(loud) == 0:
         return audio
     end = int(loud[-1]) + 1
-    start = max(0, end - fade)
     out = audio.astype(np.float32, copy=True)
+    sr = SAMPLE_RATE
+    burst, before = int(0.025 * sr), int(0.05 * sr)
+    if end > burst + before:
+        tail = np.abs(out[end - burst:end])
+        prev = float(np.abs(out[end - burst - before:end - burst]).max())
+        if prev > 0 and float(tail.max()) > 1.8 * prev:
+            # Knackser: ab der ersten Stelle, die deutlich über dem Ausklingen liegt, weg
+            end = end - burst + int(np.argmax(tail > 1.2 * prev))
+    start = max(0, end - fade)
     out[start:end] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, end - start))).astype(np.float32)
     out[end:] = 0.0
     return out
@@ -782,7 +794,7 @@ class TTS:
             temperature = None  # nutzen weder Temperatur noch Anweisung
         # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
         # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
-        marker = f"ende6-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
+        marker = f"ende7-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
         return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:
