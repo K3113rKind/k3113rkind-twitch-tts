@@ -42,6 +42,8 @@ services:
       # und so oft neu rechnen, wenn das letzte Wort fehlt
       - QWEN_END_ASR=${QWEN_END_ASR:-small}
       - QWEN_END_RETRIES=${QWEN_END_RETRIES:-2}
+      # weiches Ende jedes Qwen-Abschnitts in ms (gegen „Lautsprecher aus“-Effekt)
+      - QWEN_FADE_MS=${QWEN_FADE_MS:-60}
       # Eigene Stimmen schneller, aber ungenauer (nur Stimm-Fingerabdruck, 1 = an)
       - QWEN_CLONE_FAST=${QWEN_CLONE_FAST:-0}
       # Eigene Stimmen: neu erzeugen, wenn das Ergebnis nicht nach der Vorlage

@@ -174,6 +174,8 @@ QWEN_END_TAIL = " ^."
 QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
 # Neuversuche, wenn das letzte Wort fehlt (Pegel- oder Spracherkennungs-Prüfung)
 QWEN_END_RETRIES = max(0, int(os.environ.get("QWEN_END_RETRIES", "2") or 0))
+# Weiches Ende jedes Abschnitts (ms), gegen das harte Abschalten am Satzende
+QWEN_FADE_MS = float(os.environ.get("QWEN_FADE_MS", "60") or 0)
 
 
 def _install_eos_hold(model) -> None:
@@ -660,6 +662,12 @@ class QwenEngine:
                         log.warning("Abschnitt %d/%d: Satzende auch nach %d Versuchen unsicher",
                                     i, len(chunks), len(tries))
             audio = _resample(wavs[0].astype("float32"), int(sr), SAMPLE_RATE)
+            # Ausblenden: Der Klang-Decoder hört nach dem letzten Frame hart auf –
+            # klang wie „Lautsprecher aus“. Weiches Ende über QWEN_FADE_MS.
+            fade = min(len(audio), int(QWEN_FADE_MS / 1000 * SAMPLE_RATE))
+            if fade > 1:
+                audio = audio.copy()
+                audio[-fade:] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, fade))).astype(np.float32)
             # 0,15 s Stille anhängen: kein hartes Ende direkt nach dem letzten Laut
             audio = np.concatenate([audio, np.zeros(int(0.15 * SAMPLE_RATE), dtype=np.float32)])
             dur = len(audio) / SAMPLE_RATE
@@ -752,7 +760,7 @@ class TTS:
             temperature = None  # nutzen weder Temperatur noch Anweisung
         # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
         # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
-        marker = f"ende4-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}" if voices_mod.is_qwen(voice_key) else "ende2"
+        marker = f"ende5-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
         return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:
