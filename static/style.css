@@ -413,3 +413,7 @@ a.btn-secondary.hidden { display: none; }
   margin-bottom: 0.9rem;
 }
 .fold h3 { margin: 0.8rem 0 0.6rem; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+/* Stimmen-Auswahl im Bereich „Stimmen-Wechsel“: im Fluss statt schwebend –
+   sonst schneidet der Seitenrahmen die Liste ab, wenn der Bereich unten liegt */
+.fold .voice-pool .multi-panel { position: static; margin-top: 0.3rem; box-shadow: none; }
