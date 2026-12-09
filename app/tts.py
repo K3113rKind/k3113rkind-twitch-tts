@@ -885,9 +885,16 @@ class TTS:
                 ref_wav=spec.get("ref_wav"), speaker_id=spec.get("speaker_id"))
         return None, None
 
+    def kokoro_loaded(self, voice_key: str) -> bool:
+        return voice_key in self._packs
+
     def unload_voice(self, voice_key: str) -> int:
         """Stimme in allen Rechenprozessen entladen (Modell mit, wenn es dort
         sonst keine warme Stimme mehr hat). Liefert die Zahl der Prozesse."""
+        if voice_key in self._packs and voices_mod.engine(voice_key) == "kokoro":
+            with self._lock:
+                self._packs.pop(voice_key, None)  # Kokoro: nur das Stimmpaket (klein)
+            return 1
         pool, args = self._pool_args(voice_key)
         if pool is None or not hasattr(pool, "unload"):
             return 0

@@ -113,6 +113,8 @@ def _warm_list(voices: list[dict]) -> list[dict]:
     out = []
     for v in voices:
         if not (v.get("qwen") or v.get("pocket") or v.get("ext")):
+            if tts.kokoro_loaded(v["key"]):  # Kokoro: Stimmpaket geladen = sofort bereit
+                out.append({"key": v["key"], "label": v["label"], "warm": 1, "of": 1})
             continue
         st = tts.warm_state(v["key"])
         if st and st[0] > 0:
@@ -401,6 +403,17 @@ async def voices_comment(body: dict):
         notes.pop(voice, None)
     config.update({"voice_comments": notes})
     return {"ok": True, "comment": text}
+
+
+@app.get("/api/share/warm")
+async def share_warm(request: Request):
+    """Welche freigegebenen Stimmen hier gerade aufgewärmt sind (für die
+    grüne Markierung in der Freunde-Instanz)."""
+    _check_share_token(request)
+    shared = set(config.get("shared_published") or [])
+    voices = await asyncio.to_thread(available_voices, config.get("voice_labels"), {k: True for k in shared})
+    return {"warm": [{"key": w["key"], "warm": w["warm"], "of": w["of"]}
+                     for w in _warm_list(voices) if w["key"] in shared]}
 
 
 @app.get("/api/share/ratings")
