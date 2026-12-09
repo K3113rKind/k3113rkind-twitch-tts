@@ -226,6 +226,24 @@ def _install_eos_hold(model) -> None:
 WARM_BG_PARALLEL = max(1, int(os.environ.get("WARM_BG_PARALLEL", "2") or 2))
 
 
+def _fade_speech_end(audio, fade: int, floor: float = 0.002):
+    """Letzte Sprache weich ausblenden: Ende = letzte Stelle über `floor`
+    (ca. -54 dBFS); davor `fade` Samples Cosinus-Rampe, danach Stille."""
+    import numpy as np
+
+    if fade <= 1 or len(audio) == 0:
+        return audio
+    loud = np.nonzero(np.abs(audio) > floor)[0]
+    if len(loud) == 0:
+        return audio
+    end = int(loud[-1]) + 1
+    start = max(0, end - fade)
+    out = audio.astype(np.float32, copy=True)
+    out[start:end] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, end - start))).astype(np.float32)
+    out[end:] = 0.0
+    return out
+
+
 def _low(fn, *args, **kwargs):
     """Aufwärm-Auftrag mit niedrigster Priorität: wartende Chat-Abschnitte
     bekommen einen frei werdenden Rechenprozess immer zuerst."""
@@ -668,10 +686,10 @@ class QwenEngine:
             audio = _resample(wavs[0].astype("float32"), int(sr), SAMPLE_RATE)
             # Ausblenden: Der Klang-Decoder hört nach dem letzten Frame hart auf –
             # klang wie „Lautsprecher aus“. Weiches Ende über QWEN_FADE_MS.
-            fade = min(len(audio), int(QWEN_FADE_MS / 1000 * SAMPLE_RATE))
-            if fade > 1:
-                audio = audio.copy()
-                audio[-fade:] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, fade))).astype(np.float32)
+            # Wichtig: am Ende der *Sprache* ausblenden, nicht am Ende der Datei –
+            # der Decoder hängt oft noch fast stille Frames an, das harte Ende
+            # (mit kurzem Knackser) sitzt davor (gemessen an einer Hörprobe).
+            audio = _fade_speech_end(audio, int(QWEN_FADE_MS / 1000 * SAMPLE_RATE))
             # 0,15 s Stille anhängen: kein hartes Ende direkt nach dem letzten Laut
             audio = np.concatenate([audio, np.zeros(int(0.15 * SAMPLE_RATE), dtype=np.float32)])
             dur = len(audio) / SAMPLE_RATE
@@ -764,7 +782,7 @@ class TTS:
             temperature = None  # nutzen weder Temperatur noch Anweisung
         # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
         # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
-        marker = f"ende5-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
+        marker = f"ende6-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
         return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:
