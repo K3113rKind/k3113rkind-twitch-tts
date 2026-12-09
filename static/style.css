@@ -418,3 +418,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .ov-ginfo { margin-left: auto; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
 .ov-ginfo.warm { color: var(--ok); }
 .ov-group .ov-list, .ov-group > .ov-row { margin: 0 0.45rem 0.4rem; }
+
+/* "Alle Stimmen": Knopf wie die Bereiche, nur flacher; aktive Stimme als Anzeige (kein Knopf) */
+.ov-fold > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.5rem 0.75rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 7px; background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent); font-weight: 600; font-size: 0.9rem;
+}
+.ov-fold > summary::-webkit-details-marker { display: none; }
+.ov-fold > summary::after { content: "▸"; margin-left: auto; transition: transform 0.15s; }
+.ov-fold[open] > summary::after { transform: rotate(90deg); }
+.ov-fold > summary:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.ov-fold[open] > summary { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); margin-bottom: 0.6rem; }
+.ov-fold > summary .muted { font-weight: 400; font-size: 0.8rem; }
+.voice-current {
+  background: transparent; border: 1.5px solid var(--ok); cursor: default; font-weight: 600;
+}
+.voice-current::before { content: "Aktiv:"; font-size: 0.72rem; font-weight: 400; color: var(--ok); margin-right: 0.5rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.voice-current:not(.warm) { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.voice-current.warm::after { content: "warm"; color: var(--ok); }
