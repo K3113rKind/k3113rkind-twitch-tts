@@ -67,3 +67,24 @@ services:
       - CHAT_TOKEN=${CHAT_TOKEN:-}
       # Dauerhafter Zwischenspeicher fertiger Sätze (config/tts-cache), 0 = aus
       - TTS_CACHE_MAX_MB=${TTS_CACHE_MAX_MB:-2048}
+      # ZONOS3-Mini (Test): Adresse des Dienstes "zonos" (leer = Engine aus)
+      - ZONOS_URL=${ZONOS_URL:-}
+
+  # ZONOS3-Mini (Test-Engine, Zyphra, Apache 2.0) – eigener Dienst, startet nur
+  # mit COMPOSE_PROFILES=zonos in .env. Modelle (~2 GB) landen beim ersten
+  # Start in ./models/zonos. Entfernen: diesen Block, docker/zonos/ und
+  # ZONOS_* / COMPOSE_PROFILES aus .env löschen.
+  zonos:
+    profiles: ["zonos"]
+    build: ./docker/zonos
+    image: k3113rkind-zonos:latest
+    container_name: k3113rkind-zonos
+    restart: unless-stopped
+    volumes:
+      - ./models/zonos:/models
+    environment:
+      - TZ=Europe/Berlin
+      # parallele Aufträge im Server (je Platz etwas RAM)
+      - ZONOS_BATCH=${ZONOS_BATCH:-2}
+      # Threads für Decoder und Stimm-Fingerabdruck (leer = alle Kerne)
+      - ZONOS_THREADS=${ZONOS_THREADS:-}

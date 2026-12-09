@@ -17,3 +17,6 @@ models/qwen-hf/
 models/qwen-ref/
 models/compile-cache/
 models/miopen-cache/
+
+# ZONOS3-Mini (Test)
+models/zonos/
