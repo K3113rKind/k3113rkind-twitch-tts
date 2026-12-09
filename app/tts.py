@@ -173,6 +173,11 @@ QWEN_END_TAIL = " ^."
 # enden. 0 = aus.
 QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
 # Neuversuche, wenn das letzte Wort fehlt (Pegel- oder Spracherkennungs-Prüfung)
+# Eigene Stimmen (Base-Modell): Text komplett vorab geben statt Token für
+# Token mitlaufend („simuliertes Streaming“ – Standard von qwen_tts nur beim
+# Klonen; Presets/VoiceDesign bekommen den ganzen Satz). Mit dem ganzen Satz
+# weiß das Modell, wo er endet. 0 = Verhalten wie bisher.
+QWEN_CLONE_NONSTREAM = os.environ.get("QWEN_CLONE_NONSTREAM", "1").strip() not in ("0", "false", "no", "")
 QWEN_END_RETRIES = max(0, int(os.environ.get("QWEN_END_RETRIES", "2") or 0))
 # Weiches Ende jedes Abschnitts (ms), gegen das harte Abschalten am Satzende
 QWEN_FADE_MS = float(os.environ.get("QWEN_FADE_MS", "15") or 0)
@@ -613,6 +618,7 @@ class QwenEngine:
                     gen = lambda: self._model.generate_voice_clone(  # noqa: E731
                         text=qtext, language="German",
                         voice_clone_prompt=prompt,
+                        non_streaming_mode=QWEN_CLONE_NONSTREAM,
                         max_new_tokens=_qwen_token_budget(chunk),
                         temperature=temperature,
                     )
@@ -794,7 +800,7 @@ class TTS:
             temperature = None  # nutzen weder Temperatur noch Anweisung
         # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
         # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
-        marker = f"ende7-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
+        marker = f"ende8-n{int(QWEN_CLONE_NONSTREAM)}-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
         return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:

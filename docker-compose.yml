@@ -44,6 +44,8 @@ services:
       - QWEN_END_RETRIES=${QWEN_END_RETRIES:-2}
       # weiches Ende jedes Qwen-Abschnitts in ms (gegen „Lautsprecher aus“-Effekt)
       - QWEN_FADE_MS=${QWEN_FADE_MS:-15}
+      # Eigene Stimmen: ganzen Satz vorab geben statt mitlaufend (1 = an, 0 = wie früher)
+      - QWEN_CLONE_NONSTREAM=${QWEN_CLONE_NONSTREAM:-1}
       # Eigene Stimmen schneller, aber ungenauer (nur Stimm-Fingerabdruck, 1 = an)
       - QWEN_CLONE_FAST=${QWEN_CLONE_FAST:-0}
       # Eigene Stimmen: neu erzeugen, wenn das Ergebnis nicht nach der Vorlage
