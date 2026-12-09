@@ -12,6 +12,8 @@
   if (!ui.load || !ui.video) return;
   let poll = null;
   let shownId = null;
+  const ytSeen = new Set();
+  let opened = false;
 
   // Kein Speichern über das Kontextmenü (verhindert nicht alles, nur das Offensichtliche)
   ui.video.addEventListener("contextmenu", (ev) => ev.preventDefault());
@@ -62,16 +64,23 @@
     }
     ui.load.title = "";
     const job = await res.json();
+    if ((job.running || job.meta) && !opened) {  // läuft etwas/liegt ein Video bereit: Bereich zeigen
+      opened = true;
+      const fold = document.getElementById("fold-yt");
+      if (fold) fold.open = true;
+    }
     if (job.running) {
       ui.load.disabled = true;
       if (shownId) hideVideo();
       ui.eject.classList.remove("hidden");
       ui.info.classList.remove("hidden");
-      ui.info.textContent = "In Bearbeitung: " + (job.log && job.log.length ? job.log[job.log.length - 1] : "Starte …") +
-        (job.url ? ` · ${job.url}` : "");
+      ui.info.textContent = "In Bearbeitung – Fortschritt oben im Aktivitätsfenster" + (job.url ? ` · ${job.url}` : "");
+      window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen, job.log);
       schedule(2000);
       return;
     }
+    if (ytSeen.size) window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen);
+    window.setNext("yt", null);
     ui.load.disabled = false;
     if (job.error) {
       if (shownId) hideVideo();

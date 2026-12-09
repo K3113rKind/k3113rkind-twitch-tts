@@ -100,6 +100,86 @@ function setMediaSession() {
 el.audioUnlock.addEventListener("click", startStream);
 updateUnlockButton();
 
+/* ------------------------------------------- Aktivitätsfenster (oben)
+   Oben „als Nächstes“, darunter die aktuelle Aktion (hervorgehoben) und
+   die drei davor; angetippt der ganze Verlauf (letzte 60). */
+const statusLines = [];  // [{key, text, time, err}]
+const nextBy = {};
+function statusSet(key, text, err = false) {
+  const now = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const same = statusLines.findIndex((l) => l.key === key);
+  if (same === 0) {
+    statusLines[0].text = text;
+    statusLines[0].err = err;
+  } else {
+    if (same > 0 && statusLines[same].text === text) return;
+    statusLines.unshift({ key, text, time: now, err });
+    statusLines.length = Math.min(statusLines.length, 60);
+  }
+  renderStatus();
+}
+function setNext(source, text) {
+  if (text) nextBy[source] = text; else delete nextBy[source];
+  renderStatus();
+}
+function renderStatus() {
+  const box = $("status-log");
+  const open = $("activity").classList.contains("open");
+  const next = nextBy.yt || nextBy.queue || "";
+  box.innerHTML = "";
+  if (next) {
+    const div = document.createElement("div");
+    div.className = "line next";
+    const t = document.createElement("span");
+    t.className = "time";
+    t.textContent = "als Nächstes";
+    div.append(t, document.createTextNode(next));
+    box.append(div);
+  }
+  statusLines.slice(0, open ? 60 : 4).forEach((l, k) => {
+    const div = document.createElement("div");
+    div.className = "line" + (k === 0 ? " current" : " past") + (l.err ? " err" : "");
+    const t = document.createElement("span");
+    t.className = "time";
+    t.textContent = l.time;
+    div.append(t, document.createTextNode(l.text));
+    box.append(div);
+  });
+}
+$("status-log").addEventListener("click", () => {
+  $("activity").classList.toggle("open");
+  renderStatus();
+});
+// Meldungen von Hintergrund-Aufträgen (YouTube): gleiche Zeile mit anderen
+// Zahlen (Fortschritt) aktualisiert die vorige
+const YT_NEXT = [
+  [/Hole Video-Infos|Original:/, "Video laden"],
+  [/Lade Video|Wandle Video/, "Text besorgen (Untertitel oder Whisper)"],
+  [/Untertitel|Abschreiben|schreibe selbst ab/, "übersetzen"],
+  [/Übersetze|Übersetzer|Opus-MT|LLM/, "vertonen"],
+  [/^Fertig: \d+ Sätze$/, "vertonen"],
+  [/Sprecherwechsel|Vertone/, "deutsche Tonspur bauen"],
+  [/baue deutsche Tonspur/, "Tonspur ins Video setzen"],
+  [/Setze Tonspur/, "fertig – Video bereitstellen"],
+  [/^Fertig: .*Versatz/, ""],
+];
+function statusFromJob(prefix, lines, seen, raw) {
+  for (const line of lines || []) {
+    if (seen.has(line)) continue;
+    seen.add(line);
+    statusSet(prefix + ":" + line.replace(/\d+([.,]\d+)?/g, "#"), line);
+  }
+  const last = (raw || [])[(raw || []).length - 1];
+  if (last !== undefined) {
+    for (const [rx, text] of YT_NEXT) if (rx.test(last)) { setNext(prefix, text); break; }
+  }
+}
+window.statusSet = statusSet;
+window.statusFromJob = statusFromJob;
+window.setNext = setNext;
+
+let speakingUser = null;
+let actionSeq = 0;
 function showNow(msg) {
   el.now.innerHTML = "";
   const user = document.createElement("span");
@@ -138,10 +218,21 @@ function connectWs() {
     switch (msg.type) {
       case "speak":
         showNow(msg);
+        speakingUser = msg.username;
+        statusSet("speak" + (++actionSeq), `Spricht: ${msg.username}`);
         break;
       case "done":
       case "stop_audio":
         el.now.textContent = "–";
+        if (speakingUser) {
+          statusSet("speak" + actionSeq, msg.type === "done" ? `Fertig: ${speakingUser}` : `Abgebrochen: ${speakingUser}`);
+          speakingUser = null;
+        }
+        break;
+      case "queue":
+        setNext("queue", msg.size > 0 && msg.next
+          ? `${msg.next.username}: ${msg.next.text}` + (msg.size > 1 ? ` (+${msg.size - 1} wartend)` : "")
+          : null);
         break;
       case "status":
         applyStatus(msg);
@@ -173,6 +264,7 @@ function applyStatus(s) {
 function showError(text) {
   el.errorBanner.textContent = text;
   el.errorBanner.classList.remove("hidden");
+  statusSet("err:" + text, "Fehler: " + text, true);  // auch im Verlauf
 }
 function hideError() { el.errorBanner.classList.add("hidden"); }
 
@@ -458,6 +550,18 @@ sayDelayed.addEventListener("click", () =>
   sayNow(document.getElementById("say-prebuffer").value, sayDelayed));
 document.getElementById("say-cancel").addEventListener("click", () =>
   fetch("/api/say/cancel", { method: "POST" }).catch(() => {}));
+
+/* ---------------------------------------- Bereiche auf-/zuklappen */
+// Zustand merken (nur in diesem Browser)
+for (const det of document.querySelectorAll("details.fold")) {
+  try {
+    const v = localStorage.getItem("fold:" + det.id);
+    if (v !== null) det.open = v === "1";
+  } catch (e) { /* ohne Speicher eben Standard */ }
+  det.addEventListener("toggle", () => {
+    try { localStorage.setItem("fold:" + det.id, det.open ? "1" : "0"); } catch (e) { /* egal */ }
+  });
+}
 
 /* ------------------------------------------------------------------ Init */
 (async function init() {

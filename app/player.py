@@ -171,7 +171,12 @@ class ChatSpeaker:
         return len(self._queue)
 
     async def _push_queue_state(self) -> None:
-        await self.broadcaster.send({"type": "queue", "size": len(self._queue)})
+        nxt = self._queue[0] if self._queue else None
+        info = None
+        if nxt is not None:
+            text = nxt.text if len(nxt.text) <= 70 else nxt.text[:67] + "…"
+            info = {"username": nxt.username, "text": text}
+        await self.broadcaster.send({"type": "queue", "size": len(self._queue), "next": info})
 
     async def _run(self) -> None:
         while True:

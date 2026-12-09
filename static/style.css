@@ -33,7 +33,7 @@ body {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
-  overflow: hidden;
+  overflow: clip; /* nicht hidden: sonst klebt der Bereich oben nicht */
 }
 
 .panel-head {
@@ -241,7 +241,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Textbox */
 #say-text { font-family: inherit; font-size: 0.95rem; }
 .say-count { text-align: right; font-size: 0.8rem; margin: 0.2rem 0 0.5rem; }
-#say-section .actions select { flex: 0 0 auto; width: auto; }
+#fold-say .actions select { flex: 0 0 auto; width: auto; }
 
 /* YouTube neu vertonen */
 #yt-section .yt-url { display: block; width: 100%; box-sizing: border-box; margin-top: 0.6rem; }
@@ -249,3 +249,110 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 #yt-section .actions select, #yt-section .actions button, #yt-section .yt-times input { flex: 1; min-width: 0; }
 .yt-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; margin: 0.6rem 0; background: #000; border-radius: 6px; overflow: hidden; }
 .yt-wrap video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; }
+
+/* Fester Bereich oben: Steuerknöpfe + Aktivitätsfenster, bleibt beim
+   Scrollen sichtbar. Fenster: als Nächstes / aktuell (hervorgehoben) /
+   3 vorherige; angetippt der Verlauf */
+.activity {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--panel);
+  padding: 0.6rem 1.25rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 6px 12px -8px rgba(0, 0, 0, 0.6);
+}
+.activity .twitch-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; margin: 0 0 0.5rem; }
+.activity .twitch-actions button { padding: 0.5rem 0.4rem; font-size: 0.85rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) {
+  /* Handy: 2 × 2, damit nichts abgeschnitten wird */
+  .activity .twitch-actions { grid-template-columns: repeat(2, 1fr); gap: 0.3rem; }
+  .activity .twitch-actions button { padding: 0.4rem 0.3rem; }
+}
+.status-log {
+  min-height: 7.6em;
+  padding: 0.35rem 0.5rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: pointer;
+}
+.status-log:empty::before { content: "Bereit."; color: var(--muted); }
+.status-log .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 0.3rem; border-radius: 3px; }
+.status-log .line.next { color: var(--accent); font-style: italic; opacity: 0.85; }
+.status-log .line.next .time { font-style: normal; }
+.status-log .line.current {
+  color: var(--text);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-left: 3px solid var(--accent);
+  padding-left: calc(0.3rem - 3px);
+}
+.status-log .line.past { color: var(--muted); }
+.status-log .line.past:nth-child(n+4) { opacity: 0.7; }
+.status-log .line.past:nth-child(n+5) { opacity: 0.5; }
+.status-log .line.err { color: var(--err); }
+.status-log .line.current.err { background: color-mix(in srgb, var(--err) 18%, transparent); border-left-color: var(--err); }
+.status-log .time { font-variant-numeric: tabular-nums; margin-right: 0.5em; opacity: 0.7; font-weight: 400; }
+.activity.open .status-log { max-height: 50vh; overflow-y: auto; }
+.activity.open .status-log .line { white-space: normal; opacity: 1; }
+
+/* Stimme: Auswahl, Knöpfe darunter, Standardstimme – zusammen umrahmt */
+.voice-box { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.7rem 0.7rem; margin-top: 0.4rem; }
+.voice-box > label { margin-bottom: 0.4rem; }
+.voice-box .voice-buttons button { flex: 0 0 auto; padding: 0.45rem 0.9rem; }
+.voice-box .voice-buttons button.grow { flex: 1; }
+.std-voice {
+  display: block; width: 100%; margin-top: 0.5rem; padding: 0.5rem 0.7rem;
+  background: transparent; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 6px; font: inherit; font-size: 0.88rem; text-align: left; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.std-voice:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.std-voice.active { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.std-voice:disabled { color: var(--muted); border-color: var(--line); }
+
+
+/* Einzelne Bereiche zum Auf- und Zuklappen – Kopf als Knopf */
+.fold { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+.fold > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "▸"; font-size: 1rem; transition: transform 0.15s; }
+.fold[open] > summary::after { transform: rotate(90deg); }
+.fold > summary:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.fold[open] > summary {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent-strong) 35%, transparent);
+  border-color: var(--accent);
+  margin-bottom: 0.9rem;
+}
+.fold h3 { margin: 0.8rem 0 0.6rem; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+/* Freunde-Instanz: 3 Steuerknöpfe (kein Not-Aus) */
+.activity .twitch-actions { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 480px) {
+  .activity .twitch-actions { grid-template-columns: repeat(2, 1fr); }
+  .activity .twitch-actions #startstop { grid-column: span 2; }
+}
+.voice-box .voice-buttons button#preview-voice { flex: 0 0 auto; }
