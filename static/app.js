@@ -257,7 +257,9 @@ function applyStatus(s) {
   el.startstop.classList.toggle("running", s.running);
   el.skip.disabled = !s.running;
   if (typeof s.paused === "boolean") setPaused(s.paused);
+  if (typeof s.voice === "string") el.voice.dataset.active = s.voice;
   fillVoices(s.voices || []);
+  showCurrentVoice(s.voices || []);
   if (s.error) showError(s.error); else hideError();
 }
 
@@ -279,6 +281,14 @@ let pendingVoices = null;
 el.voice.addEventListener("blur", () => {
   if (pendingVoices) { const v = pendingVoices; pendingVoices = null; fillVoices(v); }
 });
+// aktive Stimme immer sichtbar (auch bei eingeklappter Liste)
+function showCurrentVoice(voices) {
+  const active = el.voice.dataset.active || "";
+  const a = voices.find((x) => x.key === active);
+  $("voice-current").textContent = a ? a.label : "–";
+  if (window.overviewSetWarm) window.overviewSetWarm([], active, "");
+}
+
 function fillVoices(voices) {
   const sig = JSON.stringify(voices);
   const open = document.activeElement === el.voice;

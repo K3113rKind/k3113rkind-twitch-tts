@@ -83,6 +83,7 @@ def _status() -> dict:
         "loading": state["loading"],
         "error": state["error"],
         "voices": available_voices(),
+        "voice": config.get("voice"),
         "queue_size": speaker.queue_size,
         "listeners": broadcaster.count,
         "stream_listeners": audio_stream.listener_count,
