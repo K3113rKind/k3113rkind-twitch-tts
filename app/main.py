@@ -9,6 +9,7 @@ import io
 import json
 import logging
 import os
+import threading
 import time
 import re
 import shutil
@@ -358,10 +359,15 @@ async def preview(request: Request):
         body = await request.json()
     except Exception:
         body = {}
-    voice = str((body or {}).get("voice") or "") or config.get("voice")
+    asked = str((body or {}).get("voice") or "")
+    if asked:
+        sync_clone_voices()
+        if asked not in VOICES:
+            raise HTTPException(404, "Unbekannte Stimme.")
+    voice = asked or config.get("voice")
     if voice not in VOICES:
         voice = DEFAULT_VOICE
-    if (body or {}).get("voice"):
+    if asked:
         if not is_available(voice):
             raise HTTPException(400, "Diese Stimme ist gerade nicht verfügbar.")
         return await say({"text": preview_text(voice), "voice": voice})
@@ -976,14 +982,24 @@ def _wait_chat_pause() -> None:
         tts.warm_paused = False
 
 
+_warm_bg_lock = threading.Lock()
+
+
 def _warm_voices(keys: list[str]) -> None:
     """Nacheinander aufwärmen; Kokoro lädt nur sein Stimmpaket (klein).
-    Pausiert, solange vorgelesen wird."""
+    Pausiert, solange vorgelesen wird. Mehrere Anstöße (Neustart, Übernehmen,
+    Standardstimme) laufen nacheinander statt gleichzeitig – sonst rechnen
+    alle Prozesse gleichzeitig Aufwärm-Sätze und der Chat wird langsam."""
+    with _warm_bg_lock:
+        _warm_voices_locked(keys)
+
+
+def _warm_voices_locked(keys: list[str]) -> None:
     for key in keys:
         _wait_chat_pause()
         try:
             if is_qwen(key) or is_pocket(key) or is_ext(key):
-                tts.warmup(key)
+                tts.warmup(key, background=True)
             else:
                 tts.load(key)
         except Exception as exc:

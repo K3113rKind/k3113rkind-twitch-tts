@@ -212,6 +212,12 @@ def _install_eos_hold(model) -> None:
     talker.generate = generate
 
 
+# Aufwärmen im Hintergrund (Neustart, Häkchen): höchstens so viele Prozesse
+# gleichzeitig – die übrigen bleiben für den Chat frei. Ein Aufwärm-Satz
+# belegt einen Prozess sonst ~10 s (lange Vorlage, siehe RTF im Log).
+WARM_BG_PARALLEL = max(1, int(os.environ.get("WARM_BG_PARALLEL", "2") or 2))
+
+
 def _low(fn, *args, **kwargs):
     """Aufwärm-Auftrag mit niedrigster Priorität: wartende Chat-Abschnitte
     bekommen einen frei werdenden Rechenprozess immer zuerst."""
@@ -1098,7 +1104,7 @@ class TTS:
     warming = False
     warming_voice = ""
 
-    def warmup(self, voice_key: str) -> None:
+    def warmup(self, voice_key: str, background: bool = False) -> None:
         """Nach dem Start: Qwen-Modell laden und auf der GPU mit ein paar
         Probesätzen verschiedener Länge aufwärmen (torch.compile kompiliert
         dabei), damit der erste echte Satz nicht warten muss."""
@@ -1109,10 +1115,10 @@ class TTS:
             if not voices_mod.is_available(voice_key):
                 return
             if voices_mod.is_pocket(voice_key):
-                self._warmup_pocket(voice_key)
+                self._warmup_pocket(voice_key, background)
                 return
             if voices_mod.is_ext(voice_key):
-                self._warmup_ext(voice_key)
+                self._warmup_ext(voice_key, background)
                 return
             if not voices_mod.is_qwen(voice_key):
                 log.info("Kein Aufwärmen: gewählte Stimme %s ist keine Qwen-/Pocket-Stimme", voice_key)
@@ -1144,6 +1150,8 @@ class TTS:
                 # 1.7B höchstens 3 gleichzeitig (QWEN_LOAD_PARALLEL überschreibt)
                 par = int(os.environ.get("QWEN_LOAD_PARALLEL", "0") or 0) or (
                     len(allowed) if "0.6B" in spec["model"] else 3)
+                if background:  # im Hintergrund: Prozesse für den Chat frei lassen
+                    par = min(par, WARM_BG_PARALLEL)
                 with ThreadPoolExecutor(max(1, min(par, len(allowed)))) as ex:
                     list(ex.map(lambda i: _low(self._pool.submit, dict(args), worker=i), allowed))
                 log.info("Qwen in %d Rechenprozessen geladen in %.0f s",
@@ -1164,7 +1172,7 @@ class TTS:
         finally:
             self.warming = False
 
-    def _warmup_ext(self, voice_key: str) -> None:
+    def _warmup_ext(self, voice_key: str, background: bool = False) -> None:
         """Engines im eigenen Dienst (ZONOS3): Stimme in jedem Rechenprozess
         einmal vorbereiten (eigene Stimmen werden dabei hochgeladen)."""
         pool, args = self._pool_args(voice_key)
@@ -1179,7 +1187,7 @@ class TTS:
             from concurrent.futures import ThreadPoolExecutor
 
             job = dict(args, text="Hallo.", ref_txt=None, ref_codes=None)
-            with ThreadPoolExecutor(pool.workers) as ex:
+            with ThreadPoolExecutor(min(pool.workers, WARM_BG_PARALLEL) if background else pool.workers) as ex:
                 list(ex.map(lambda i: _low(pool.submit, dict(job), worker=i), range(pool.workers)))
             log.info("%s in %d Rechenprozess(en) vorbereitet in %.0f s", voice_key, pool.workers,
                      time.perf_counter() - t0)
@@ -1188,7 +1196,7 @@ class TTS:
         finally:
             self.warming = False
 
-    def _warmup_pocket(self, voice_key: str) -> None:
+    def _warmup_pocket(self, voice_key: str, background: bool = False) -> None:
         """Pocket: Modell und Stimm-Vorlage in allen Rechenprozessen vorab laden
         (beides ist langsam und passierte sonst beim ersten Text in jedem
         Prozess einzeln)."""
@@ -1211,7 +1219,7 @@ class TTS:
                 from concurrent.futures import ThreadPoolExecutor
 
                 n = pool.workers
-                with ThreadPoolExecutor(n) as ex:
+                with ThreadPoolExecutor(min(n, WARM_BG_PARALLEL) if background else n) as ex:
                     list(ex.map(lambda i: _low(pool.submit, dict(args), worker=i), range(n)))
             log.info("Pocket %s in %d Rechenprozess%s vorgeladen in %.0f s", voice_key, n,
                      "" if n == 1 else "en", time.perf_counter() - t0)

@@ -464,9 +464,11 @@ class QwenPool:
                 if fp not in self._warm[i] and not (preset and model in self._loaded[i]):
                     continue
                 self._warm[i].discard(fp)
-                # Modell mit entladen, wenn keine eigene Stimme (mit Vorlage) mehr darauf warm ist
+                # Modell mit entladen, wenn keine andere warme Stimme mehr darauf läuft
+                # (Qwen: Presets zählen nicht – die hängen nur am Modell selbst)
                 drop = (model in self._loaded[i] and model != self.pinned
-                        and not any(w[0] == model and w[2] for w in self._warm[i]))
+                        and not any(w[0] == model and (w[2] or not preset and self.engine != "qwen")
+                                    for w in self._warm[i]))
                 if drop:
                     self._loaded[i].remove(model)
                 key = "repo" if self.engine == "qwen" else "language"

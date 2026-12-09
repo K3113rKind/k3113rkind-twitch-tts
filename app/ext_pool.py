@@ -161,14 +161,10 @@ class ExtPool:
         with self._cond:
             for i, w in enumerate(self._warm):
                 if fp in w:
+                    # nur die Anzeige zurücksetzen: in stdin schreiben könnte sich mit
+                    # einem gerade laufenden Auftrag mischen; der Prozess merkt sich
+                    # nur die Stimm-ID beim Dienst (klein, wird beim nächsten Mal genutzt)
                     w.discard(fp)
-                    proc = self._procs[i]
-                    if proc is not None and proc.alive():
-                        try:
-                            proc.p.stdin.write(json.dumps({"_forget": True, **args}) + "\n")
-                            proc.p.stdin.flush()
-                        except Exception:
-                            pass
                     hit += 1
         return hit
 
