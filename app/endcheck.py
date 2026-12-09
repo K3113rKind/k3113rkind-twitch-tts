@@ -60,6 +60,10 @@ def last_word_ok(expected: str, heard: str) -> bool:
     zählt das Ende mehr als die bloße Ähnlichkeit."""
     if heard == expected:
         return True
+    # Länger gehört ist kein Abschneiden: Whisper ergänzt gern ein Ende
+    # („vorlese“ -> „vorlesen“), abgeschnitten wird nur kürzer
+    if heard.startswith(expected) and len(heard) - len(expected) <= 2:
+        return True
     if len(expected) < 4 or len(heard) < 3:
         return False
     ratio = difflib.SequenceMatcher(None, expected, heard).ratio()

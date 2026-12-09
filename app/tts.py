@@ -638,13 +638,17 @@ class QwenEngine:
                     if dur >= _qwen_token_budget(chunk) / QWEN_STEPS_PER_SECOND - 0.5:
                         log.info("Satzende: Versuch lief bis zum Zeitlimit (%.1f s) – verworfen", dur)
                         return False  # Kauderwelsch statt Ende, nie nehmen
+                    # Spracherkennung entscheidet; nur ohne sie zählt der Pegel
+                    # (ein lautes Ende ist durchs Ausblenden kein Problem mehr)
+                    res = endcheck.complete(w[0], int(r), chunk)
+                    if res is not None:
+                        log.info("Satzende-Prüfung (Spracherkennung): %s",
+                                 "vollständig" if res else "unvollständig")
+                        return res
                     if klang.abrupt_end(w[0], int(r)):
                         log.info("Satzende: endet auf vollem Pegel (%.1f s)", dur)
                         return False
-                    res = endcheck.complete(w[0], int(r), chunk)
-                    log.info("Satzende-Prüfung (Spracherkennung): %s",
-                             {True: "vollständig", False: "unvollständig", None: "nicht geprüft"}[res])
-                    return res is not False
+                    return True
 
                 if not QWEN_END_FIX and not ending_ok(wavs, sr):
                     log.warning("Abschnitt %d/%d: letztes Wort unvollständig (»…%s«) – neu",

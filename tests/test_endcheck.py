@@ -16,3 +16,8 @@ def test_complete_or_spelling_variants_pass():
 def test_words():
     assert words("Okay. Danke!") == ["okay", "danke"]
     assert words("Grüße, Jürgen") == ["grüße", "jürgen"]
+
+
+def test_whisper_adds_ending_is_ok():
+    assert last_word_ok("vorlese", "vorlesen")
+    assert not last_word_ok("vorlesen", "vorlese")
