@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>K3113rkind's Twitch TTS</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=8">
+<link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
 <main class="panel">
@@ -22,11 +22,11 @@
     <div class="actions twitch-actions">
       <button id="pause" type="button" class="btn-secondary" title="Vorlesen anhalten/fortsetzen">⏸ Pause</button>
       <button id="skip" type="button" class="btn-secondary" disabled>Überspringen</button>
+      <button id="audio-unlock" type="button" class="btn-unlock" title="Der Browser hat den Ton gesperrt – antippen zum Einschalten">🔊 Ton an</button>
       <button id="startstop" type="button" class="btn-primary">Vorlesen starten</button>
     </div>
     <div class="status-log" id="status-log" aria-live="polite" title="Antippen: Verlauf ein-/ausblenden"></div>
     <div id="error-banner" class="banner hidden"></div>
-    <button id="audio-unlock" type="button" class="btn-unlock hidden">🔊 Ton auf diesem Gerät einschalten</button>
     <div class="now" id="now-playing">–</div>
   </div>
 
@@ -188,7 +188,7 @@
   </details>
 
 </main>
-<script src="/static/app.js?v=11"></script>
+<script src="/static/app.js?v=12"></script>
 <script src="/static/youtube.js?v=3"></script>
 <script src="/static/overview.js?v=5"></script>
 </body>

@@ -349,12 +349,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .fold h3 { margin: 0.8rem 0 0.6rem; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 
-/* Freunde-Instanz: 3 Steuerknöpfe (kein Not-Aus) */
-.activity .twitch-actions { grid-template-columns: repeat(3, 1fr); }
-@media (max-width: 480px) {
-  .activity .twitch-actions { grid-template-columns: repeat(2, 1fr); }
-  .activity .twitch-actions #startstop { grid-column: span 2; }
-}
 .voice-box .voice-buttons button#preview-voice { flex: 0 0 auto; }
 
 /* Stimmen-Auswahl im Bereich „Stimmen-Wechsel“: im Fluss statt schwebend –
@@ -407,3 +401,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .activity .perf { margin: 0.3rem 0 0; }
 .activity .perf:empty { display: none; }
 .activity .btn-unlock { margin: 0.45rem 0 0; }
+
+/* Ton-Knopf in der Knopfreihe: fester 4. Platz (statt Not-Aus), grau sobald der Ton läuft */
+.activity .twitch-actions .btn-unlock { display: block; width: auto; margin: 0; padding: 0.5rem 0.4rem; font-size: 0.85rem; }
+.activity .twitch-actions .btn-unlock.on { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 400; }

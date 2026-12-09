@@ -38,7 +38,10 @@ let restartTimer = null;
 // (Autoplay-Sperre). Öffnet man die Seite auf einem zweiten Gerät, während
 // die Verbindung schon läuft, gibt es dafür diesen eigenen Knopf.
 function updateUnlockButton() {
-  el.audioUnlock.classList.toggle("hidden", !player.paused);
+  // fester Platz in der Knopfreihe: gelb = Ton gesperrt, grau = Ton läuft
+  el.audioUnlock.classList.toggle("on", !player.paused);
+  el.audioUnlock.disabled = !player.paused;
+  el.audioUnlock.textContent = player.paused ? "🔊 Ton an" : "🔊 Ton läuft";
 }
 
 // Immer frisch verbinden statt fortsetzen: Nach einer Pause stünde sonst
