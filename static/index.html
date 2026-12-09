@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=39">
+<link rel="stylesheet" href="/static/style.css?v=40">
 </head>
 <body>
 <main class="panel">
@@ -17,7 +17,13 @@
     </div>
   </header>
 
-  <div id="error-banner" class="banner hidden"></div>
+  <!-- Ein gemeinsames Fenster für alles, was gerade passiert (Vorlesen,
+       Stimme erstellen, YouTube, Aufwärmen …); bleibt beim Scrollen oben.
+       Antippen: Verlauf auf-/zuklappen. -->
+  <div class="activity" id="activity" title="Antippen: Verlauf ein-/ausblenden">
+    <div class="status-log" id="status-log" aria-live="polite"></div>
+    <div id="error-banner" class="banner hidden"></div>
+  </div>
 
   <section class="group">
     <div class="actions twitch-actions">
@@ -68,7 +74,6 @@
 
   <section class="group live">
     <button id="audio-unlock" type="button" class="btn-unlock hidden">🔊 Ton auf diesem Gerät einschalten</button>
-    <div class="status-log" id="status-log" aria-live="polite"></div>
     <div class="now" id="now-playing">–</div>
     <div class="perf" id="perf"></div>
     <p class="hint">Diesen Tab geöffnet lassen – der Ton kommt aus diesem Fenster. Der Tab darf im Hintergrund liegen, auf dem Handy darf auch das Display gesperrt sein. Nur nicht schließen. Der Ton läuft etwa 1–2 Sekunden hinter der Anzeige.</p>
@@ -321,10 +326,9 @@
     <div class="actions">
       <button id="clone-start" type="button" class="btn-secondary">Stimme erstellen</button>
     </div>
-    <div id="clone-status" class="clone-status hidden"></div>
     <div id="clone-result" class="hidden">
       <div id="clone-cands-box" class="hidden">
-        <h3>Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span></h3>
+        <h3 id="clone-cands-title">Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span></h3>
         <ul id="clone-cands" class="clone-list"></ul>
       </div>
       <label>Text der Vorlage <span id="clone-text-which" class="muted"></span> <span class="muted">(muss wortgenau stimmen – bei Fehlern korrigieren)</span>
@@ -341,7 +345,7 @@
   </div>
   </details>
 </main>
-<script src="/static/app.js?v=63"></script>
-<script src="/static/youtube.js?v=7"></script>
+<script src="/static/app.js?v=64"></script>
+<script src="/static/youtube.js?v=8"></script>
 </body>
 </html>

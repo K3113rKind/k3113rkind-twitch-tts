@@ -24,7 +24,7 @@ const el = {
   sayText: $("say-text"), sayBtn: $("say"), sayCancel: $("say-cancel"), sayHint: $("say-hint"),
   sayDelayed: $("say-delayed"), sayPrebuffer: $("say-prebuffer"),
   cloneUrl: $("clone-url"), cloneFile: $("clone-file"), cloneName: $("clone-name"),
-  cloneSeconds: $("clone-seconds"), cloneStart: $("clone-start"), cloneStatus: $("clone-status"),
+  cloneSeconds: $("clone-seconds"), cloneStart: $("clone-start"),
   cloneList: $("clone-list"), cloneResult: $("clone-result"),
   cloneCandsBox: $("clone-cands-box"), cloneCands: $("clone-cands"), cloneText: $("clone-text"), cloneTextSave: $("clone-text-save"),
   tempo: $("qwen_tempo"), tempoRow: $("tempo-row"),
@@ -132,24 +132,32 @@ function progressText() {
   return `Abschnitt ${p.playing} von ${p.total} · ${p.done} fertig` +
     (p.done <= p.playing && p.playing < p.total ? " · nächster rechnet noch" : "");
 }
-/* ------------------------------------------------- Statusfeld (3 Zeilen)
-   Oben die aktuelle Aktion (wird laufend aktualisiert), darunter die zwei
-   davor; ältere verschwinden. */
-const statusLines = [];  // [{key, text, time}]
-function statusSet(key, text) {
+/* ------------------------------------------- Aktivitätsfenster (oben)
+   Alles, was gerade passiert, landet hier: Vorlesen, Stimme erstellen,
+   YouTube, Aufwärmen. Oben die aktuelle Aktion (wird laufend aktualisiert),
+   darunter die zwei davor; angetippt der ganze Verlauf (letzte 60). */
+const statusLines = [];  // [{key, text, time, err}]
+function statusSet(key, text, err = false) {
   const now = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  if (statusLines.length && statusLines[0].key === key) {
+  const same = statusLines.findIndex((l) => l.key === key);
+  if (same === 0) {
     statusLines[0].text = text;
+    statusLines[0].err = err;
   } else {
-    statusLines.unshift({ key, text, time: now });
-    statusLines.length = Math.min(statusLines.length, 3);
+    if (same > 0 && statusLines[same].text === text) return;  // schon gemeldet
+    statusLines.unshift({ key, text, time: now, err });
+    statusLines.length = Math.min(statusLines.length, 60);
   }
+  renderStatus();
+}
+function renderStatus() {
   const box = document.getElementById("status-log");
   if (!box) return;
+  const open = document.getElementById("activity").classList.contains("open");
   box.innerHTML = "";
-  for (const l of statusLines) {
+  for (const l of statusLines.slice(0, open ? 60 : 3)) {
     const div = document.createElement("div");
-    div.className = "line";
+    div.className = "line" + (l.err ? " err" : "");
     const t = document.createElement("span");
     t.className = "time";
     t.textContent = l.time;
@@ -157,6 +165,21 @@ function statusSet(key, text) {
     box.append(div);
   }
 }
+document.getElementById("activity").addEventListener("click", () => {
+  document.getElementById("activity").classList.toggle("open");
+  renderStatus();
+});
+// Meldungen aus Hintergrund-Aufträgen (Server-Log-Zeilen) übernehmen:
+// gleiche Zeile mit anderen Zahlen (Fortschritt) aktualisiert die vorige
+function statusFromJob(prefix, lines, seen) {
+  for (const line of lines || []) {
+    if (seen.has(line)) continue;
+    seen.add(line);
+    statusSet(prefix + ":" + line.replace(/\d+([.,]\d+)?/g, "#"), line);
+  }
+}
+window.statusSet = statusSet;
+window.statusFromJob = statusFromJob;
 let actionSeq = 0;  // jede neue Nachricht = neue Zeile
 
 let speakingMsg = null;
@@ -327,6 +350,7 @@ function applyStatus(s) {
 function showError(text) {
   el.errorBanner.textContent = text;
   el.errorBanner.classList.remove("hidden");
+  statusSet("err:" + text, "Fehler: " + text, true);  // auch im Verlauf
 }
 function hideError() { el.errorBanner.classList.add("hidden"); }
 
@@ -855,19 +879,38 @@ el.sayText.addEventListener("keydown", (ev) => {
 /* ------------------------------------------------ Eigene Stimme erstellen */
 let clonePoll = null;
 
+let cloneSeen = new Set(), cloneJobId = "", cloneFollow = false;
 function showCloneStatus(job) {
-  const lines = [...(job.log || [])];
-  if (job.error) lines.push("Fehler: " + job.error);
-  el.cloneStatus.textContent = lines.join("\n");
-  el.cloneStatus.classList.toggle("hidden", lines.length === 0);
-  el.cloneStatus.classList.toggle("err", !!job.error);
+  // Fortschritt ins gemeinsame Aktivitätsfenster (kein eigenes Ausgabefeld).
+  // Nur Läufe, die diese Seite miterlebt – alte nicht beim Neuladen wiederholen.
+  const id = `${job.name || ""}|${(job.log || [])[0] || ""}`;
+  if (id !== cloneJobId) { cloneJobId = id; cloneSeen = new Set(); cloneFollow = !!job.running; }
+  if (job.running) cloneFollow = true;
+  if (!cloneFollow) {
+    el.cloneStart.disabled = false;
+    el.cloneStart.textContent = "Stimme erstellen";
+    if (job.result && job.result.name === job.name && el.cloneResult.dataset.name !== job.result.name) {
+      el.cloneText.value = job.result.text;
+      el.cloneResult.dataset.name = job.result.name;
+      loadCandidates(job.result.name);
+      el.cloneResult.classList.remove("hidden");
+    }
+    return;
+  }
+  const who = job.name ? `Stimme „${job.name}“: ` : "";
+  statusFromJob("clone", (job.log || []).map((l) => who + l), cloneSeen);
+  if (job.error && !cloneSeen.has("E:" + job.error)) {
+    cloneSeen.add("E:" + job.error);
+    statusSet("clone-err", who + "Fehler: " + job.error, true);
+  }
   el.cloneStart.disabled = !!job.running;
   el.cloneStart.textContent = job.running ? `Erstelle „${job.name}“ …` : "Stimme erstellen";
   // Ergebnis nur zeigen, wenn es zu diesem Auftrag gehört (beim Eindeutschen
   // einer anderen Stimme bleibt die Ansicht bei der gerade bearbeiteten)
   if (job.result && job.result.name === job.name) {
     const r = job.result;
-    el.cloneStatus.textContent += `\nVerwendet: ${r.start}–${r.end} s (${r.seconds} s) aus der Aufnahme.`;
+    const used = `Stimme „${r.name}“: verwendet ${r.start}–${r.end} s (${r.seconds} s) aus der Aufnahme`;
+    if (!cloneSeen.has(used)) { cloneSeen.add(used); statusSet("clone-used", used); }
     if (el.cloneResult.dataset.name !== r.name) {
       el.cloneText.value = r.text;
       el.cloneResult.dataset.name = r.name;
@@ -907,7 +950,6 @@ $("clone-germanize").addEventListener("click", async () => {
     return;
   }
   hideError();
-  el.cloneStatus.classList.remove("hidden");
   if (!clonePoll) clonePoll = setInterval(pollClone, 1500);
   pollClone();
 });
@@ -1107,7 +1149,11 @@ async function loadCandidates(name) {
   el.cloneCands.innerHTML = "";
   $("clone-text-which").textContent = "";
   const list = (data && data.candidates) || [];
-  el.cloneCandsBox.classList.toggle("hidden", list.length < 2);
+  // auch bei nur einem Ausschnitt zeigen: zum Anhören (Text und Störgeräusche prüfen)
+  el.cloneCandsBox.classList.toggle("hidden", list.length < 1);
+  $("clone-cands-title").innerHTML = list.length > 1
+    ? 'Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span>'
+    : 'Vorlage anhören <span class="muted">(▶ – passt der Text, sind Störgeräusche weg?)</span>';
   for (const c of list) {
     const li = document.createElement("li");
     const play = document.createElement("button");
@@ -1123,12 +1169,12 @@ async function loadCandidates(name) {
     });
     const meta = document.createElement("span");
     meta.className = "meta";
-    meta.textContent = `${c.idx}${c.german ? " · DE" : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
+    meta.textContent = `${c.idx || "Vorlage"}${c.german ? " · DE" : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
     if (data.chosen === c.idx) {
       li.classList.add("chosen");
       // Textfeld gehört immer zum gewählten Ausschnitt
       el.cloneText.value = c.text;
-      $("clone-text-which").textContent = `(Ausschnitt ${c.idx}${c.german ? ", DE" : ""})`;
+      $("clone-text-which").textContent = c.idx ? `(Ausschnitt ${c.idx}${c.german ? ", DE" : ""})` : "(aktuelle Vorlage)";
     }
     meta.title = c.text;
     const pick = document.createElement("button");
@@ -1150,8 +1196,7 @@ async function loadCandidates(name) {
       el.cloneText.value = r.text;
       el.cloneResult.dataset.name = name;
       // „Verwendet: …“ im Status auf den neuen Ausschnitt umstellen
-      el.cloneStatus.textContent = el.cloneStatus.textContent.replace(
-        /\nVerwendet: .*$/, `\nVerwendet: Ausschnitt ${c.idx} (${fmtSec(c.seconds)}).`);
+statusSet("clone-used", `Stimme „${name}“: Ausschnitt ${c.idx} übernommen (${fmtSec(c.seconds)})`);
       loadCandidates(name);
     });
     li.append(play, meta, pick);

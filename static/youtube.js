@@ -15,6 +15,7 @@
   if (!ui.load || !ui.video) return;
   let poll = null;
   let shownId = null;
+  const ytSeen = new Set();
 
   const post = (url, body) => fetch(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
@@ -60,13 +61,15 @@
     if (job.running) {
       ui.load.disabled = true;
       ui.eject.classList.remove("hidden");
-      ui.info.classList.remove("hidden");
-      ui.info.textContent = job.log && job.log.length ? job.log[job.log.length - 1] : "Starte …";
+      ui.info.classList.add("hidden");  // Fortschritt steht im Aktivitätsfenster oben
+      window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen);
       if (!poll) poll = setInterval(pollJob, 1500);
       return;
     }
     clearInterval(poll); poll = null;
     ui.load.disabled = false;
+    // letzte Meldungen (z. B. „Fertig …“) nachtragen, wenn wir den Lauf verfolgt haben
+    if (ytSeen.size) window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen);
     if (job.error) {
       hideVideo();
       showError(job.error);
@@ -133,6 +136,7 @@
   const show = $("ytf-show"), exp = $("ytf-export"), eject = $("ytf-eject");
   if (!box) return;
   let shownId = null, timer = null;
+  const seenF = new Set();
 
   const hms = (s) => {
     s = Math.max(0, Math.round(s || 0));
@@ -161,10 +165,14 @@
     }
     box.classList.remove("hidden");
     if (job.running) {
-      info.textContent = "In Bearbeitung: " + (job.log && job.log.length ? job.log[job.log.length - 1] : "Starte …") +
-        (job.url ? ` · ${job.url}` : "");
+      info.textContent = "In Bearbeitung – Fortschritt oben im Aktivitätsfenster" + (job.url ? ` · ${job.url}` : "");
+      window.statusFromJob("ytf", (job.log || []).map((l) => "YouTube (Freunde): " + l), seenF);
     } else if (job.error) {
       info.textContent = "Fehler: " + job.error;
+      if (!seenF.has("E:" + job.error)) {
+        seenF.add("E:" + job.error);
+        window.statusSet("ytf-err", "YouTube (Freunde): Fehler: " + job.error, true);
+      }
     } else {
       const left = job.expires_in != null ? ` · wird in ${Math.floor(job.expires_in / 3600)} h ${Math.floor((job.expires_in % 3600) / 60)} min gelöscht` : "";
       info.textContent = `${m.title}` + (m.channel ? ` – ${m.channel}` : "") + ` · ${hms(m.duration)} min` + left;

@@ -1033,8 +1033,25 @@ async def clone_candidates(name: str):
     """Ausschnitte, die beim Erstellen zur Auswahl gespeichert wurden."""
     name = name.strip().lower()
     folder = _cand_dir(name)
-    if not CLONE_NAME.match(name) or not folder.is_dir():
+    if not CLONE_NAME.match(name):
         return {"name": name, "chosen": None, "candidates": []}
+    if not folder.is_dir():
+        # ältere Stimme ohne Ausschnitte: die aktuelle Vorlage als einzigen
+        # Eintrag (Nr. 0) anbieten – zum Anhören und Prüfen des Textes
+        ref = ref_dir() / f"{name}.wav"
+        if not ref.is_file():
+            return {"name": name, "chosen": None, "candidates": []}
+        try:
+            import wave
+
+            with wave.open(str(ref)) as w:
+                seconds = w.getnframes() / float(w.getframerate())
+        except Exception:
+            seconds = 0.0
+        txt = ref.with_suffix(".txt")
+        return {"name": name, "chosen": 0, "candidates": [{
+            "idx": 0, "seconds": round(seconds, 1), "german": False,
+            "text": txt.read_text(encoding="utf-8").strip() if txt.exists() else ""}]}
     chosen_file = folder / "gewaehlt"
     chosen = int(chosen_file.read_text().strip() or 1) if chosen_file.exists() else None
     out = []
@@ -1053,6 +1070,8 @@ async def clone_candidates(name: str):
 async def clone_candidate_audio(name: str, idx: int):
     name = name.strip().lower()
     wav = _cand_dir(name) / f"{idx}.wav"
+    if idx == 0 and not wav.is_file():
+        wav = ref_dir() / f"{name}.wav"  # Stimme ohne Ausschnitte: die Vorlage selbst
     if not CLONE_NAME.match(name) or not wav.is_file():
         raise HTTPException(404, "Ausschnitt nicht gefunden.")
     return FileResponse(wav, media_type="audio/wav", headers=NO_CACHE)
