@@ -709,7 +709,7 @@ class TTS:
         pool = self.pool_for(spec["engine"])
         samples, compute_s, load_s, _dec, sr = pool.submit(dict(
             text=text, ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"),
-            ref_codes=spec.get("ref_codes")))
+            ref_codes=spec.get("ref_codes"), speaker_id=spec.get("speaker_id")))
         samples = _resample(samples, sr, SAMPLE_RATE)
         if len(samples) == 0:
             raise ValueError("Kein Audio erzeugt.")
@@ -811,7 +811,7 @@ class TTS:
         return self._qwen.device_name
 
     # ------------------------------------------------ Rechenprozesse je Engine
-    POOL_ENGINES = {"qwen": "Qwen", "pocket": "Pocket TTS"}
+    POOL_ENGINES = {"qwen": "Qwen", "pocket": "Pocket TTS", **voices_mod.EXT_LABELS}
 
     @staticmethod
     def _engine_of(voice_key: str) -> str | None:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import sys
 from pathlib import Path
 
 # Reihenfolge = Reihenfolge im Dropdown.
@@ -144,6 +145,45 @@ for _key, (_lang, _name) in POCKET_MODELS.items():
 # Die Anbindung bleibt für spätere Tests: Eintrag hier + Klasse in ext_worker.py
 # + venv im Dockerfile.
 EXT_PYTHON: dict[str, str] = {}
+EXT_LABELS: dict[str, str] = {}
+
+# --- ZONOS3-Mini (Zyphra, Test) -----------------------------------------------
+# Läuft als eigener Dienst "zonos" (docker/zonos, nativer ggml-Server auf der
+# CPU). Die Rechenprozesse hier schicken nur HTTP-Anfragen dorthin
+# (app/ext_worker.py, nur Standardbibliothek) – deshalb der App-Python.
+# Aktiv nur mit ZONOS_URL in .env. Entfernen: dieser Block, ZonosEngine in
+# ext_worker.py, Dienst in docker-compose.yml, docker/zonos/.
+ZONOS_ENGINE = "zonos"
+ZONOS_URL = os.environ.get("ZONOS_URL", "").rstrip("/")
+# Mitgelieferte Stimmen: (Schlüssel, Name, Herkunft, weiblich, Server-ID, sichtbar)
+ZONOS_VOICES = [
+    ("liesel", "Liesel", "Deutsch", True, "default_09d206a5b067ae71", True),
+    ("wolfgang", "Wolfgang", "Deutsch", False, "default_ec650ef042ed1f14", True),
+    ("imogen", "Imogen", "Englisch (UK)", True, "default_b78b28baf5c31a1d", False),
+    ("savannah", "Savannah", "Englisch (US)", True, "default_de4d191ca7574982", False),
+    ("sakura", "Sakura", "Englisch, Anime", True, "default_c5e098c322aae901", False),
+    ("morgana", "Morgana", "Englisch, Hexe", True, "default_40a3ba1017bfb68a", False),
+    ("willow", "Willow", "Englisch, ASMR", True, "default_940eaff39a929da0", False),
+    ("cillian", "Cillian", "Englisch (Irland)", False, "default_2c5123a959875341", False),
+    ("jett", "Jett", "Englisch, energisch", False, "default_c95cf57259ed7313", False),
+    ("rupert", "Rupert", "Englisch (UK)", False, "default_3765f0d1140c05c0", False),
+    ("thaddeus", "Thaddeus", "Englisch, Ansager", False, "default_3c00e421e684f949", False),
+    ("wyatt", "Wyatt", "Englisch (US)", False, "default_34370fd91e3484ef", False),
+]
+if ZONOS_URL:
+    EXT_PYTHON[ZONOS_ENGINE] = sys.executable
+    EXT_LABELS[ZONOS_ENGINE] = "ZONOS3"
+    for _vkey, _vname, _origin, _female, _sid, _visible in ZONOS_VOICES:
+        _origin_txt = "" if _origin == "Deutsch" else f" (Vorlage {_origin})"
+        VOICES[f"zonos-{_vkey}"] = {
+            "label": f"ZONOS3 · {_vname} – Deutsch, {'weiblich' if _female else 'männlich'}{_origin_txt}, Test",
+            "engine": ZONOS_ENGINE,
+            "speaker_id": _sid,
+            "lang": "d",
+            "group": "ZONOS3",
+            "default": _visible,
+        }
+
 EXT_ENGINES = tuple(EXT_PYTHON)
 
 # Eigene Kokoro-Stimmpakete (app/kokoro_walk.py): /ref/kokoro/NAME.pt, laufen
@@ -279,6 +319,15 @@ def sync_clone_voices() -> None:
                     "engine": POCKET_CLONE_ENGINE,
                     "language": lang,
                     "ref_wav": str(wav),
+                    "lang": "d",
+                    "group": "Eigene Stimmen",
+                }
+            if ZONOS_ENGINE in EXT_PYTHON:
+                wanted[f"klon-zonos-{wav.stem}"] = {
+                    "label": f"{wav.stem} · ZONOS3 – Deutsch (Test)",
+                    "engine": ZONOS_ENGINE,
+                    "ref_wav": str(wav),
+                    "custom_ext": True,
                     "lang": "d",
                     "group": "Eigene Stimmen",
                 }
