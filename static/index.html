@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>K3113rkind's Twitch TTS</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=5">
+<link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
 <main class="panel">
@@ -161,6 +161,23 @@
     </label>
   </details>
 
+  <details class="group fold" id="fold-overview">
+    <summary>Stimmenübersicht</summary>
+    <div class="ov-bar">
+      <label>Sortieren nach
+        <select id="ov-sort">
+          <option value="rating">Bewertung</option>
+          <option value="name">Name</option>
+          <option value="size">Größe (Modell)</option>
+          <option value="comment">Kommentar</option>
+        </select>
+      </label>
+      <button id="ov-dir" type="button" class="btn-secondary" title="Reihenfolge umdrehen">↓</button>
+    </div>
+    <div id="ov-list" class="ov-list"></div>
+    <p class="hint">Sterne anklicken = eigene Bewertung (nochmal klicken entfernt sie). Angezeigt wird der Schnitt aller Bewertungen, auch aus der Administrativ-Instanz. Kommentare gelten nur hier und stehen in Klammern hinter dem Namen.</p>
+  </details>
+
   <details class="group fold" id="fold-pool">
     <summary>Stimmen-Wechsel</summary>
     <label class="check">
@@ -171,7 +188,8 @@
   </details>
 
 </main>
-<script src="/static/app.js?v=8"></script>
+<script src="/static/app.js?v=9"></script>
 <script src="/static/youtube.js?v=2"></script>
+<script src="/static/overview.js?v=1"></script>
 </body>
 </html>

@@ -1,0 +1,198 @@
+/* Stimmenübersicht: alle sichtbaren Stimmen als Liste mit Sterne-Bewertung
+   (Schnitt aus Admin- und Freunde-Instanz), eigenem Kommentar, Hörprobe und
+   Auswählen. Gleiche Datei in beiden Instanzen. */
+(() => {
+  const box = document.getElementById("ov-list");
+  const fold = document.getElementById("fold-overview");
+  const sortSel = document.getElementById("ov-sort");
+  const dirBtn = document.getElementById("ov-dir");
+  if (!box || !fold) return;
+
+  // Kennung dieses Browsers für die eigene Bewertung (zufällig, bleibt gespeichert)
+  let rater = "";
+  try { rater = localStorage.getItem("raterId") || ""; } catch (e) { /* egal */ }
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(rater)) {
+    rater = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^A-Za-z0-9-]/g, "");
+    try { localStorage.setItem("raterId", rater); } catch (e) { /* egal */ }
+  }
+
+  let voices = [];
+  let desc = true;
+  try {
+    sortSel.value = localStorage.getItem("ov:sort") || "rating";
+    desc = localStorage.getItem("ov:desc") !== "0";
+  } catch (e) { /* egal */ }
+
+  // Modellgröße aus dem Schlüssel (Admin-Schlüssel, auf 173 mit "remote-")
+  function sizeRank(key) {
+    const k = key.replace(/^remote-/, "");
+    if (/^(klon-)?zonos-/.test(k)) return [6, "ZONOS3"];
+    if (/^(qwen|klon)-1\.7b-/.test(k)) return [5, "Qwen 1.7B"];
+    if (/^(qwen|klon)-0\.6b-/.test(k)) return [4, "Qwen 0.6B"];
+    if (/^(klon-)?pocket24-/.test(k)) return [3, "Pocket 24L"];
+    if (/^(klon-)?pocket-/.test(k)) return [2, "Pocket"];
+    return [1, "Kokoro"];
+  }
+
+  const collator = new Intl.Collator("de", { sensitivity: "base", numeric: true });
+  function sorted() {
+    const by = sortSel.value;
+    const f = desc ? -1 : 1;
+    const name = (a, b) => collator.compare(a.name, b.name);
+    return [...voices].sort((a, b) => {
+      let r = 0;
+      if (by === "rating") r = (a.avg - b.avg) || (a.count - b.count);
+      else if (by === "size") r = sizeRank(a.key)[0] - sizeRank(b.key)[0];
+      else if (by === "comment") {
+        // ohne Kommentar immer ans Ende
+        if (!a.comment !== !b.comment) return a.comment ? -1 : 1;
+        r = collator.compare(a.comment, b.comment);
+      } else r = name(a, b);
+      return r * f || name(a, b);
+    });
+  }
+
+  function stars(v) {
+    const wrap = document.createElement("span");
+    wrap.className = "ov-stars";
+    const full = Math.round(v.avg);
+    for (let n = 1; n <= 5; n++) {
+      const s = document.createElement("button");
+      s.type = "button";
+      s.className = "ov-star" + (n <= full ? " on" : "") + (n === v.mine ? " mine" : "");
+      s.textContent = n <= full ? "★" : "☆";
+      s.title = v.mine === n ? "Deine Bewertung – nochmal klicken zum Entfernen" : `${n} von 5 Sternen vergeben`;
+      s.setAttribute("aria-label", `${n} Sterne`);
+      s.addEventListener("click", () => rate(v, v.mine === n ? 0 : n));
+      wrap.append(s);
+    }
+    const info = document.createElement("span");
+    info.className = "ov-avg muted";
+    info.textContent = (v.count ? `Ø ${v.avg.toLocaleString("de", { maximumFractionDigits: 1 })} (${v.count})` : "–")
+      + (v.mine ? ` · du: ${v.mine}` : "");
+    info.title = v.mine ? `Deine Bewertung: ${v.mine} – Schnitt aus ${v.count} Bewertung${v.count === 1 ? "" : "en"} beider Instanzen` : "Noch nicht von dir bewertet";
+    wrap.append(info);
+    return wrap;
+  }
+
+  function render() {
+    box.innerHTML = "";
+    if (!voices.length) { box.innerHTML = '<p class="muted">Keine Stimmen.</p>'; return; }
+    const active = (document.getElementById("voice") || {}).value;
+    for (const v of sorted()) {
+      const row = document.createElement("div");
+      row.className = "ov-row" + (v.key === active ? " active" : "");
+      const head = document.createElement("div");
+      head.className = "ov-head";
+      const nm = document.createElement("span");
+      nm.className = "ov-name";
+      nm.textContent = v.name;
+      const size = document.createElement("span");
+      size.className = "ov-size";
+      size.textContent = sizeRank(v.key)[1];
+      head.append(nm, size);
+      const tools = document.createElement("div");
+      tools.className = "ov-tools";
+      const note = document.createElement("input");
+      note.type = "text";
+      note.className = "ov-note";
+      note.maxLength = 60;
+      note.placeholder = "Kommentar";
+      note.title = "Eigener Kommentar – steht in Klammern hinter dem Namen (nur auf dieser Instanz)";
+      note.value = v.comment || "";
+      note.addEventListener("change", () => comment(v, note.value));
+      note.addEventListener("keydown", (e) => { if (e.key === "Enter") note.blur(); });
+      const play = document.createElement("button");
+      play.type = "button";
+      play.className = "btn-secondary ov-btn";
+      play.textContent = "▶";
+      play.title = "Hörprobe";
+      play.addEventListener("click", () => preview(v, play));
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.className = "btn-secondary ov-btn";
+      pick.textContent = "Wählen";
+      pick.title = "Diese Stimme übernehmen (wie Auswahl + „Wechseln“)";
+      pick.addEventListener("click", () => select(v));
+      tools.append(stars(v), note, play, pick);
+      row.append(head, tools);
+      box.append(row);
+    }
+  }
+
+  async function load() {
+    const data = await fetch("/api/voices/overview?rater=" + encodeURIComponent(rater))
+      .then((r) => r.json()).catch(() => null);
+    if (!data || !data.voices) return;
+    // nicht neu zeichnen, während jemand einen Kommentar tippt
+    if (document.activeElement && document.activeElement.classList.contains("ov-note")) return;
+    voices = data.voices;
+    render();
+  }
+
+  async function rate(v, n) {
+    const res = await fetch("/api/voices/rate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voice: v.key, rater, stars: n }),
+    }).catch(() => null);
+    if (res && res.ok) Object.assign(v, await res.json());
+    render();
+  }
+
+  async function comment(v, text) {
+    const res = await fetch("/api/voices/comment", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voice: v.key, comment: text }),
+    }).catch(() => null);
+    if (res && res.ok) {
+      v.comment = text.trim();
+      if (typeof refreshStatus === "function") refreshStatus();  // Name im Dropdown
+    }
+  }
+
+  async function preview(v, btn) {
+    btn.disabled = true;
+    try {
+      if (typeof ensureAudio === "function") ensureAudio();
+      const res = await fetch("/api/preview", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voice: v.key }),
+      });
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        if (typeof showError === "function") showError(b.detail || "Hörprobe fehlgeschlagen.");
+      }
+    } finally { btn.disabled = false; }
+  }
+
+  function select(v) {
+    const sel = document.getElementById("voice");
+    const apply = document.getElementById("apply-voice");
+    if (!sel || !apply) return;
+    sel.value = v.key;
+    sel.dataset.selected = v.key;
+    sel.dispatchEvent(new Event("change"));
+    apply.click();
+    setTimeout(render, 300);
+  }
+
+  sortSel.addEventListener("change", () => {
+    try { localStorage.setItem("ov:sort", sortSel.value); } catch (e) { /* egal */ }
+    desc = sortSel.value === "rating";  // Bewertung: beste zuerst, sonst A–Z
+    try { localStorage.setItem("ov:desc", desc ? "1" : "0"); } catch (e) { /* egal */ }
+    dirBtn.textContent = desc ? "↓" : "↑";
+    render();
+  });
+  dirBtn.textContent = desc ? "↓" : "↑";
+  dirBtn.addEventListener("click", () => {
+    desc = !desc;
+    try { localStorage.setItem("ov:desc", desc ? "1" : "0"); } catch (e) { /* egal */ }
+    dirBtn.textContent = desc ? "↓" : "↑";
+    render();
+  });
+
+  fold.addEventListener("toggle", () => { if (fold.open) load(); });
+  if (fold.open) load();
+  // offen: regelmäßig auffrischen (Bewertungen der anderen Instanz)
+  setInterval(() => { if (fold.open && !document.hidden) load(); }, 60000);
+  window.overviewReload = () => { if (fold.open) load(); };
+})();

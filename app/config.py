@@ -48,6 +48,8 @@ DEFAULTS: dict[str, Any] = {
     # Freigegebene Stimmen der Administrativ-Instanz – nicht über die GUI
     # änderbar, nur per /api/remote/sync (siehe remote.py). remote_key wird
     # beim ersten Start erzeugt und dort in "Stimmen verwalten" eingetragen.
+    # eigene Kommentare je Stimme, stehen in Klammern hinter dem Namen
+    "voice_comments": {},
     "remote_key": "",
     "remote_url": "",
     "remote_voices": [],
@@ -130,6 +132,10 @@ class ConfigStore:
             elif key in ("read_username", "read_emotes", "read_mentions", "read_smileys",
                          "keep_speakers_awake", "loudness_norm", "voice_pool_chat"):
                 value = bool(value)
+            elif key == "voice_comments":
+                if not isinstance(value, dict):
+                    continue
+                value = {str(k): str(v).strip()[:60] for k, v in value.items() if str(v).strip()}
             elif key == "voice_pool":
                 if not isinstance(value, list):
                     continue

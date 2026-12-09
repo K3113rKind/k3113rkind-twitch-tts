@@ -13,6 +13,7 @@ Fine-Tunes, englische auf dem offiziellen Kokoro-82M.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from . import remote
@@ -85,15 +86,29 @@ def lang_of(voice_key: str) -> str:
     return VOICES.get(voice_key, VOICES[DEFAULT_VOICE])["lang"]
 
 
+# Eigene Kommentare je Stimme (Config "voice_comments"), von main.py gesetzt
+COMMENTS = lambda: {}  # noqa: E731
+
+# Alte Zusätze aus Namen der Administrativ-Instanz (bis zur nächsten Freigabe)
+_OLD_TAGS = re.compile(r" \((?:Test|Test, langsam)\)|, Test(?=\)|$)|(?<=Katalogstimme), Test")
+
+
 def available_voices() -> list[dict]:
     """Nur Stimmen, deren Dateien tatsächlich da sind (für das Dropdown),
-    danach die freigegebenen Stimmen der Administrativ-Instanz."""
+    danach die freigegebenen Stimmen der Administrativ-Instanz. label mit
+    Kommentar in Klammern, name ohne."""
     local = [
         {"key": key, "label": data["label"], "local": True}
         for key, data in VOICES.items()
         if is_available(key)
     ]
-    return local + (remote.REGISTRY.voices() if remote.REGISTRY else [])
+    notes = COMMENTS() or {}
+    out = []
+    for v in local + (remote.REGISTRY.voices() if remote.REGISTRY else []):
+        name = _OLD_TAGS.sub("", v["label"])
+        note = notes.get(v["key"])
+        out.append({**v, "name": name, "label": f"{name} ({note})" if note else name})
+    return out
 
 
 # Fester Satz für den Knopf "Hörprobe" – je nach Sprache der Stimme

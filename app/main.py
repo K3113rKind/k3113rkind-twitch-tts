@@ -11,7 +11,9 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import ratings as ratings_mod
 from . import remote
+from . import voices as voices_module
 from .config import INTERNAL_KEYS, ConfigStore
 from .player import Broadcaster, ChatSpeaker
 from .textread import MAX_CHARS, TextReader
@@ -33,6 +35,19 @@ broadcaster = Broadcaster()
 audio_stream = AudioStream(config)
 speaker = ChatSpeaker(config, tts, broadcaster, audio_stream)
 remote.REGISTRY = remote.RemoteVoices(config)
+voices_module.COMMENTS = lambda: config.get("voice_comments")  # Kommentare hinter dem Namen
+ratings = ratings_mod.Ratings(config.path.with_name("ratings.json"))
+
+
+def _ratings_peer():
+    """Gegenseite für den Abgleich der Bewertungen: die Administrativ-Instanz."""
+    url, key = (config.get("remote_url") or "").rstrip("/"), config.get("remote_key")
+    return (url + "/api/share/ratings", {"Authorization": f"Bearer {key}"}) if url and key else None
+
+
+@app.on_event("startup")
+async def _start_ratings_sync():
+    asyncio.create_task(ratings_mod.sync_loop(ratings, _ratings_peer))
 reader = TextReader(config, tts, broadcaster, audio_stream)
 
 state: dict = {"twitch": None, "error": None, "loading": False}
@@ -95,6 +110,72 @@ async def put_config(changes: dict):
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"Ungültiger Wert: {exc}")
     return _public_config()
+
+
+# ------------------------------------------------- Stimmenübersicht
+@app.get("/api/voices/overview")
+async def voices_overview(rater: str = ""):
+    """Alle Stimmen mit Kommentar und Sterne-Bewertung (Schnitt beider Instanzen)."""
+    voices = await asyncio.to_thread(available_voices)
+    comments = config.get("voice_comments") or {}
+    return {"voices": [
+        {"key": v["key"], "name": v["name"], "comment": comments.get(v["key"], ""),
+         **ratings.summary(v["key"], rater)}
+        for v in voices]}
+
+
+def _known_voice(voice: str) -> bool:
+    return any(v["key"] == voice for v in available_voices())
+
+
+@app.post("/api/voices/rate")
+async def voices_rate(body: dict):
+    voice, rater = str(body.get("voice") or ""), str(body.get("rater") or "")
+    if not _known_voice(voice):
+        raise HTTPException(404, "Unbekannte Stimme.")
+    try:
+        ratings.rate(voice, rater, int(body.get("stars") or 0))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    asyncio.create_task(ratings_mod.push(ratings, _ratings_peer))
+    return ratings.summary(voice, rater)
+
+
+@app.post("/api/voices/comment")
+async def voices_comment(body: dict):
+    """Eigener Kommentar je Stimme (nur diese Instanz, leer = entfernen)."""
+    voice = str(body.get("voice") or "")
+    if not _known_voice(voice):
+        raise HTTPException(404, "Unbekannte Stimme.")
+    notes = dict(config.get("voice_comments") or {})
+    text = str(body.get("comment") or "").strip()[:60]
+    if text:
+        notes[voice] = text
+    else:
+        notes.pop(voice, None)
+    config.update({"voice_comments": notes})
+    await broadcaster.send({"type": "status", **_status()})
+    return {"ok": True, "comment": text}
+
+
+def _check_remote_key(request: Request) -> None:
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not token or not hmac.compare_digest(token, config.get("remote_key") or ""):
+        raise HTTPException(401, "Ungültiger Schlüssel.")
+
+
+@app.get("/api/remote/ratings")
+async def remote_ratings_get(request: Request):
+    _check_remote_key(request)
+    return {"ratings": ratings.own}
+
+
+@app.post("/api/remote/ratings")
+async def remote_ratings_put(request: Request, body: dict):
+    _check_remote_key(request)
+    ratings.set_peer(body.get("ratings"))
+    return {"ok": True}
 
 
 @app.post("/api/remote/sync")
@@ -219,14 +300,19 @@ preview_lock = asyncio.Lock()
 
 
 @app.post("/api/preview")
-async def preview():
-    """Hörprobe: fester Satz mit der eingestellten Stimme, ohne Twitch-Chat."""
+async def preview(request: Request):
+    """Hörprobe: fester Satz mit der eingestellten Stimme (oder {"voice": …}
+    aus der Stimmenübersicht), ohne Twitch-Chat."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
     if state["twitch"] is not None:
         raise HTTPException(409, "Hörprobe geht nur, solange der Chat nicht vorgelesen wird.")
     if preview_lock.locked():
         raise HTTPException(409, "Hörprobe läuft bereits.")
     async with preview_lock:
-        voice = config.get("voice")
+        voice = str((body or {}).get("voice") or "") or config.get("voice")
         if not is_available(voice):
             raise HTTPException(400, "Diese Stimme ist gerade nicht verfügbar.")
         try:
