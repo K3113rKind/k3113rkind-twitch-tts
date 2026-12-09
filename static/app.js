@@ -360,6 +360,7 @@ function connectWs() {
         refreshStatus();
         loadCloneList();
         if ($("fold-voices").open) loadVoiceCatalog();
+        if (window.overviewReload) window.overviewReload();
         break;
       case "error":
         statusSet("err" + actionSeq, "Fehler: " + (msg.message || ""));
@@ -740,7 +741,6 @@ function applyConfig(c) {
   updateStdButton();
   $("standard_voice").value = c.standard_voice || "";
   voiceLabels = c.voice_labels || {};
-  voiceComments = c.voice_comments || {};
   el.temperature.value = c.qwen_temperature ?? 0.9;
   el.style.value = c.qwen_style || "neutral";
   el.tempo.value = c.qwen_tempo || "auto";
@@ -850,22 +850,7 @@ el.applyVoice.addEventListener("click", () => applyNow(el.applyVoice, "/api/appl
 
 /* Stimme umbenennen: eigener Anzeigename, leer = Standardname */
 let voiceLabels = {};
-let voiceComments = {};
 
-// Kommentar je Stimme (Stimmen verwalten) – steht in Klammern hinter dem Namen
-async function saveComment(key, text) {
-  const notes = { ...voiceComments };
-  if (text.trim()) notes[key] = text.trim(); else delete notes[key];
-  const res = await fetch("/api/config", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ voice_comments: notes }),
-  }).catch(() => null);
-  if (res && res.ok) {
-    voiceComments = (await res.json()).voice_comments || {};
-    hideError();
-    refreshStatus();
-  } else showError("Kommentar konnte nicht gespeichert werden.");
-}
 el.renameVoice.addEventListener("click", async () => {
   const opt = el.voice.selectedOptions[0];
   if (!opt) return;
@@ -885,6 +870,7 @@ el.renameVoice.addEventListener("click", async () => {
   if (res.ok) {
     voiceLabels = (await res.json()).voice_labels || {};
     refreshStatus();
+    if (window.overviewReload) window.overviewReload();
   } else {
     showError("Umbenennen fehlgeschlagen");
   }
@@ -1580,16 +1566,7 @@ async function loadVoiceCatalog() {
       sb.checked = !!v.shared;
       sb.addEventListener("change", () => setShared({ [v.key]: sb.checked }));
       shareLab.append(sb, document.createTextNode("Freigeben"));
-      const note = document.createElement("input");
-      note.type = "text";
-      note.className = "vm-note";
-      note.maxLength = 60;
-      note.placeholder = "Kommentar";
-      note.title = "Eigener Kommentar – steht in Klammern hinter dem Namen (leer = keiner)";
-      note.value = v.comment || "";
-      note.addEventListener("change", () => saveComment(v.key, note.value));
-      note.addEventListener("keydown", (e) => { if (e.key === "Enter") note.blur(); });
-      row.append(lab, note, shareLab);
+      row.append(lab, shareLab);
       const state = v.download_state || (v.visible && v.download ? "wird geladen …" : v.download ? "wird beim Aktivieren geladen" : "");
       if (state) {
         const st = document.createElement("span");

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=46">
+<link rel="stylesheet" href="/static/style.css?v=47">
 </head>
 <body>
 <main class="panel">
@@ -237,6 +237,22 @@
     </div>
     <p class="hint">Nutzernamen werden zusätzlich automatisch getrennt: „MouzAkrobat“ → „Mouz Akrobat“, „xXGamer99Xx“ → „Gamer 99“. Eine Regel in der Liste geht vor.</p>
   </details>
+  <details class="group fold" id="fold-overview">
+    <summary>Stimmenübersicht</summary>
+    <div class="ov-bar">
+      <label>Sortieren nach
+        <select id="ov-sort">
+          <option value="rating">Bewertung</option>
+          <option value="name">Name</option>
+          <option value="size">Größe (Modell)</option>
+          <option value="comment">Kommentar</option>
+        </select>
+      </label>
+      <button id="ov-dir" type="button" class="btn-secondary" title="Reihenfolge umdrehen">↓</button>
+    </div>
+    <div id="ov-list" class="ov-list"></div>
+    <p class="hint">Sterne anklicken = eigene Bewertung (nochmal klicken entfernt sie). Angezeigt wird der Schnitt aller Bewertungen aus dieser und der Freunde-Instanz. Kommentare gelten nur auf dieser Instanz und stehen in Klammern hinter dem Namen. Gezeigt werden die unter „Stimmen verwalten“ aktivierten Stimmen.</p>
+  </details>
   <details class="group fold" id="fold-pool">
     <summary>Stimmen-Wechsel</summary>
     <label class="check">
@@ -353,7 +369,8 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=70"></script>
+<script src="/static/app.js?v=71"></script>
 <script src="/static/youtube.js?v=10"></script>
+<script src="/static/overview.js?v=1"></script>
 </body>
 </html>

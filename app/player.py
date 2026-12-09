@@ -222,12 +222,13 @@ class ChatSpeaker:
         self._maybe_prefetch()
         await self._push_queue_state()
 
-    async def say_text(self, text: str, prebuffer: int | None = None) -> None:
+    async def say_text(self, text: str, prebuffer: int | None = None, voice: str | None = None) -> None:
         """Testtext aus der GUI vorlesen – ohne Twitch, ohne Filter, Cooldown
         und Queue-Limit, ohne Namensansage. Reiht sich normal in die
         Warteschlange ein, läuft also nie über eine Chat-Nachricht drüber."""
         self.start()
-        self._queue.append(QueuedMessage(username="Test", text=text, raw=True, prebuffer=prebuffer))
+        self._queue.append(QueuedMessage(username="Test", text=text, raw=True, prebuffer=prebuffer,
+                                         voice=voice))
         self._queue_event.set()
         self._maybe_prefetch()
         await self._push_queue_state()

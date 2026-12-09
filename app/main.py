@@ -67,6 +67,15 @@ app = FastAPI(title="K3113rkind's Twitch TTS")
 config = ConfigStore()
 pronounce.CONFIG = config  # Aussprache-Liste
 voices_module.COMMENTS = lambda: config.get("voice_comments")  # Kommentare hinter dem Namen
+from . import ratings as ratings_mod  # noqa: E402
+
+ratings = ratings_mod.Ratings(config.path.with_name("ratings.json"))
+
+
+def _ratings_peer(path: str = "/api/remote/ratings"):
+    """Gegenseite für den Abgleich der Bewertungen: die Freunde-Instanz."""
+    prod, token = (config.get("prod_url") or "").rstrip("/"), config.get("share_token")
+    return (prod + path, {"Authorization": f"Bearer {token}"}) if prod and token else None
 tts = TTS()
 for _engine, _count in (config.get("workers") or {}).items():
     if _engine in tts.POOL_ENGINES:
@@ -335,10 +344,76 @@ async def warmup_voice(body: dict):
 
 
 @app.post("/api/preview")
-async def preview():
-    """Hörprobe: fester Satz mit der eingestellten Stimme, ohne Twitch-Chat."""
-    voice = config.get("voice")
-    return await say({"text": preview_text(voice if voice in VOICES else DEFAULT_VOICE)})
+async def preview(request: Request):
+    """Hörprobe: fester Satz mit der eingestellten Stimme (oder {"voice": …}
+    aus der Stimmenübersicht), ohne Twitch-Chat."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    voice = str((body or {}).get("voice") or "") or config.get("voice")
+    if voice not in VOICES:
+        voice = DEFAULT_VOICE
+    if (body or {}).get("voice"):
+        if not is_available(voice):
+            raise HTTPException(400, "Diese Stimme ist gerade nicht verfügbar.")
+        return await say({"text": preview_text(voice), "voice": voice})
+    return await say({"text": preview_text(voice)})
+
+
+# ------------------------------------------------- Stimmenübersicht
+@app.get("/api/voices/overview")
+async def voices_overview(rater: str = ""):
+    """Sichtbare Stimmen mit Kommentar und Sterne-Bewertung (Schnitt beider Instanzen)."""
+    voices = await asyncio.to_thread(available_voices, config.get("voice_labels"),
+                                     config.get("voice_visibility"))
+    comments = config.get("voice_comments") or {}
+    return {"voices": [
+        {"key": v["key"], "name": v["name"], "comment": comments.get(v["key"], ""),
+         "custom": v["custom"], **ratings.summary(v["key"], rater)}
+        for v in voices]}
+
+
+@app.post("/api/voices/rate")
+async def voices_rate(body: dict):
+    voice, rater = str(body.get("voice") or ""), str(body.get("rater") or "")
+    if voice not in VOICES:
+        raise HTTPException(404, "Unbekannte Stimme.")
+    try:
+        ratings.rate(voice, rater, int(body.get("stars") or 0))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    asyncio.create_task(ratings_mod.push(ratings, _ratings_peer))
+    return ratings.summary(voice, rater)
+
+
+@app.post("/api/voices/comment")
+async def voices_comment(body: dict):
+    """Eigener Kommentar je Stimme (leer = entfernen), steht hinter dem Namen."""
+    voice = str(body.get("voice") or "")
+    if voice not in VOICES:
+        raise HTTPException(404, "Unbekannte Stimme.")
+    notes = dict(config.get("voice_comments") or {})
+    text = str(body.get("comment") or "").strip()[:60]
+    if text:
+        notes[voice] = text
+    else:
+        notes.pop(voice, None)
+    config.update({"voice_comments": notes})
+    return {"ok": True, "comment": text}
+
+
+@app.get("/api/share/ratings")
+async def share_ratings_get(request: Request):
+    _check_share_token(request)
+    return {"ratings": ratings.own}
+
+
+@app.post("/api/share/ratings")
+async def share_ratings_put(request: Request, body: dict):
+    _check_share_token(request)
+    ratings.set_peer(body.get("ratings"))
+    return {"ok": True}
 
 
 # ------------------------------------------------------- YouTube vorlesen
@@ -768,7 +843,8 @@ async def say(body: dict):
     if state["twitch"] is not None:
         raise HTTPException(409, "Testtext ist gesperrt, solange der Chat vorgelesen wird.")
 
-    voice = config.get("voice")
+    # "voice" im Auftrag: Hörprobe einer anderen Stimme aus der Stimmenübersicht
+    voice = str(body.get("voice") or "") or config.get("voice")
     if not is_available(voice):
         usable = available_voices()
         if not usable:
@@ -792,7 +868,7 @@ async def say(body: dict):
             prebuffer = max(0, min(6, int(raw_pb)))
         except (TypeError, ValueError):
             raise HTTPException(400, "Ungültiger Wert für den Vorlauf.")
-    await speaker.say_text(text, prebuffer)
+    await speaker.say_text(text, prebuffer, voice if body.get("voice") else None)
     return {"ok": True, "queue_size": speaker.queue_size}
 
 
@@ -815,6 +891,7 @@ async def warmup_on_start():
     asyncio.get_running_loop().set_default_executor(
         ThreadPoolExecutor(max_workers=int(os.environ.get("APP_THREADS", "128") or 128)))
     asyncio.create_task(_friends_cleanup_loop())
+    asyncio.create_task(ratings_mod.sync_loop(ratings, _ratings_peer))
     tts.set_keep_models(config.get("warm_models") or 2, bool(config.get("warm_all")))
     if os.environ.get("QWEN_WARMUP", "1") == "0":
         return
