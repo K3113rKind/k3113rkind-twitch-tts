@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=49">
+<link rel="stylesheet" href="/static/style.css?v=50">
 </head>
 <body>
 <main class="panel">
@@ -25,11 +25,11 @@
       <button id="pause" type="button" class="btn-secondary" title="Vorlesen anhalten/fortsetzen – Chat und Testtext">⏸ Pause</button>
       <button id="skip" type="button" class="btn-secondary" disabled>Überspringen</button>
       <button id="emergency" type="button" class="btn-secondary btn-danger" title="Alles sofort abbrechen: YouTube-Vertonung, Testtexte, Warteschlange, Rechenprozesse (Chat bleibt verbunden)">⏹ Not-Aus</button>
+      <button id="audio-unlock" type="button" class="btn-unlock hidden" title="Der Browser hat den Ton gesperrt – antippen zum Einschalten">🔊 Ton an</button>
       <button id="startstop" type="button" class="btn-primary">Vorlesen starten</button>
     </div>
     <div class="status-log" id="status-log" aria-live="polite" title="Antippen: Verlauf ein-/ausblenden"></div>
     <div id="error-banner" class="banner hidden"></div>
-    <button id="audio-unlock" type="button" class="btn-unlock hidden">🔊 Ton auf diesem Gerät einschalten</button>
     <div class="now" id="now-playing">–</div>
     <div class="perf" id="perf"></div>
   </div>
@@ -367,7 +367,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=72"></script>
+<script src="/static/app.js?v=73"></script>
 <script src="/static/youtube.js?v=11"></script>
 <script src="/static/overview.js?v=4"></script>
 </body>

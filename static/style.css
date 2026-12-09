@@ -500,3 +500,8 @@ a.btn-secondary.hidden { display: none; }
 .activity .perf { margin: 0.3rem 0 0; }
 .activity .perf:empty { display: none; }
 .activity .btn-unlock { margin: 0.45rem 0 0; }
+
+/* Ton-Knopf in der Knopfreihe: ersetzt Not-Aus, solange der Browser den Ton sperrt */
+.activity .twitch-actions .btn-unlock { display: block; width: auto; margin: 0; padding: 0.5rem 0.4rem; font-size: 0.85rem; }
+.activity .twitch-actions .btn-unlock.hidden { display: none; }
+.activity .twitch-actions:has(#audio-unlock:not(.hidden)) #emergency { display: none; }
