@@ -218,6 +218,8 @@ async def apply_standard_voice(body: dict):
                 break
             time.sleep(1)
         tts.warmup(voice)
+        if config.get("warm_all"):  # „Alle Modelle warm halten“: den Rest gleich mit
+            _warm_defaults(False)
 
     asyncio.create_task(asyncio.to_thread(warm))
     note = "" if tts.keep_models > 1 else (
@@ -944,8 +946,11 @@ def _warm_defaults(with_current: bool) -> None:
         # Stimmen – deren Vorlagen kosten nur Sekunden und wenige MB
         order += _one_voice_per_model()
         voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
+        # alle sichtbaren Stimmen, die eine Vorbereitung brauchen (Qwen-Presets
+        # nicht: bereit, sobald ihr Modell geladen ist)
         order += [v["key"] for v in voices
-                  if v.get("custom") and (v.get("qwen") or v.get("pocket") or v.get("ext"))
+                  if (v.get("pocket") or v.get("ext")
+                      or (v.get("qwen") and VOICES[v["key"]].get("ref_wav")))
                   and v["key"] not in order
                   and v["key"] not in (std, current)]
     if std and is_available(std) and (tts.keep_models > 1 or not with_current or std == current):
@@ -954,6 +959,14 @@ def _warm_defaults(with_current: bool) -> None:
         order.append(current)
     for voice in order:
         tts.warmup(voice)
+    if config.get("warm_all"):
+        # Kokoro: Stimmpakete laden (klein, im Hauptprozess)
+        for v in available_voices(config.get("voice_labels"), config.get("voice_visibility")):
+            if not (v.get("qwen") or v.get("pocket") or v.get("ext")):
+                try:
+                    tts.load(v["key"])
+                except Exception as exc:
+                    log.info("Kokoro %s nicht geladen: %s", v["key"], exc)
 
 
 # ------------------------------------------------- eigene Stimme erzeugen

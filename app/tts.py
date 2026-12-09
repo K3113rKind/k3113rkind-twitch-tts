@@ -977,6 +977,10 @@ class TTS:
                 args = dict(repo=spec["model"], speaker=spec.get("speaker"),
                             ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"))
                 workers = sorted(pool._allowed(spec["model"]))
+                if not spec.get("ref_wav"):
+                    # Preset-Stimme: braucht keine Vorlage – bereit, sobald das Modell geladen ist
+                    with pool._cond:
+                        return sum(1 for i in workers if spec["model"] in pool._loaded[i]), len(workers)
             else:
                 return None
             from .qwen_pool import voice_fingerprint
