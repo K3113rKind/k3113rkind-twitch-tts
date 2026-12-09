@@ -68,6 +68,8 @@ DEFAULTS: dict[str, Any] = {
     # Eigene Anzeigenamen für Stimmen (Stimmen-Schlüssel -> Name), in der GUI
     # über "Umbenennen" gesetzt; leerer Name = Standardname.
     "voice_labels": {},
+    # eigene Kommentare je Stimme, stehen in Klammern hinter dem Namen
+    "voice_comments": {},
     # Sichtbarkeit in der Stimmauswahl (Stimmen-Schlüssel -> an/aus), gesetzt
     # über "Stimmen verwalten" bzw. "Aus der Liste entfernen". Nicht eingetragene
     # Stimmen folgen ihrem Standard (Katalogstimmen aus, alle anderen an).
@@ -190,6 +192,10 @@ class ConfigStore:
                          "keep_speakers_awake", "loudness_norm", "voice_pool_chat",
                          "voice_pool_youtube", "chat_llm"):
                 value = bool(value)
+            elif key == "voice_comments":
+                if not isinstance(value, dict):
+                    continue
+                value = {str(k): str(v).strip()[:60] for k, v in value.items() if str(v).strip()}
             elif key == "voice_labels":
                 if not isinstance(value, dict):
                     continue

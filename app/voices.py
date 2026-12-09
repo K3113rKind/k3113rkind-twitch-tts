@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -74,7 +75,7 @@ for _size, _repo in QWEN_MODELS.items():
     for _key, _name, _gender, _native, _default in QWEN_SPEAKERS:
         VOICES[f"qwen-{_size}-{_key}"] = {
             "label": f"Qwen {_size.upper()} · {_name.replace('_', ' ')} – Deutsch, {_gender}"
-                     + ("" if _default else f" (Vorlage {_native})") + " (Test, langsam)",
+                     + ("" if _default else f" (Vorlage {_native})"),
             "engine": "qwen",
             "model": _repo,
             "speaker": _name,
@@ -122,7 +123,7 @@ POCKET_FEMALE = [
 ]
 for _key, (_lang, _name) in POCKET_MODELS.items():
     VOICES[f"{_key}-juergen"] = {
-        "label": f"{_name} · Jürgen – Deutsch, männlich (Test)",
+        "label": f"{_name} · Jürgen – Deutsch, männlich",
         "engine": POCKET_ENGINE,
         "language": _lang,
         "voice": "juergen",
@@ -131,7 +132,7 @@ for _key, (_lang, _name) in POCKET_MODELS.items():
     }
     for _vkey, _vname, _origin in POCKET_FEMALE:
         VOICES[f"{_key}-{_vkey}"] = {
-            "label": f"{_name} · {_vname} – Deutsch, weiblich (Vorlage {_origin}, Test)",
+            "label": f"{_name} · {_vname} – Deutsch, weiblich (Vorlage {_origin})",
             "engine": POCKET_ENGINE,
             "language": _lang,
             "voice": f"audio:{_vkey}",
@@ -176,7 +177,7 @@ if ZONOS_URL:
     for _vkey, _vname, _origin, _female, _sid, _visible in ZONOS_VOICES:
         _origin_txt = "" if _origin == "Deutsch" else f" (Vorlage {_origin})"
         VOICES[f"zonos-{_vkey}"] = {
-            "label": f"ZONOS3 · {_vname} – Deutsch, {'weiblich' if _female else 'männlich'}{_origin_txt}, Test",
+            "label": f"ZONOS3 · {_vname} – Deutsch, {'weiblich' if _female else 'männlich'}{_origin_txt}",
             "engine": ZONOS_ENGINE,
             "speaker_id": _sid,
             "lang": "d",
@@ -265,7 +266,7 @@ def ensure_pocket_catalog() -> None:
             if vkey in VOICES or name == "juergen":
                 continue
             VOICES[vkey] = {
-                "label": f"{model_name} · {name.replace('_', ' ').title()} – Deutsch (Katalogstimme, Test)",
+                "label": f"{model_name} · {name.replace('_', ' ').title()} – Deutsch (Katalogstimme)",
                 "engine": POCKET_ENGINE,
                 "language": lang,
                 "voice": f"audio:{name}",
@@ -305,7 +306,7 @@ def sync_clone_voices() -> None:
                 continue
             for size, repo in QWEN_BASE_MODELS.items():
                 wanted[f"klon-{size}-{wav.stem}"] = {
-                    "label": f"{wav.stem} · Qwen {size.upper()} – Deutsch (Test, langsam)",
+                    "label": f"{wav.stem} · Qwen {size.upper()} – Deutsch",
                     "engine": CLONE_ENGINE,
                     "model": repo,
                     "ref_wav": str(wav),
@@ -315,7 +316,7 @@ def sync_clone_voices() -> None:
                 }
             for key, (lang, model_name) in POCKET_MODELS.items():
                 wanted[f"klon-{key}-{wav.stem}"] = {
-                    "label": f"{wav.stem} · {model_name} – Deutsch (Test)",
+                    "label": f"{wav.stem} · {model_name} – Deutsch",
                     "engine": POCKET_CLONE_ENGINE,
                     "language": lang,
                     "ref_wav": str(wav),
@@ -324,7 +325,7 @@ def sync_clone_voices() -> None:
                 }
             if ZONOS_ENGINE in EXT_PYTHON:
                 wanted[f"klon-zonos-{wav.stem}"] = {
-                    "label": f"{wav.stem} · ZONOS3 – Deutsch (Test)",
+                    "label": f"{wav.stem} · ZONOS3 – Deutsch",
                     "engine": ZONOS_ENGINE,
                     "ref_wav": str(wav),
                     "custom_ext": True,
@@ -333,7 +334,7 @@ def sync_clone_voices() -> None:
                 }
         for pack in sorted((folder / "kokoro").glob("*.pt")):
             wanted[f"klon-kokoro-{pack.stem}"] = {
-                "label": f"{pack.stem} · Kokoro – Deutsch (Test)",
+                "label": f"{pack.stem} · Kokoro – Deutsch",
                 "backbone": KOKORO_CUSTOM_BACKBONE,
                 "voicepack_file": str(pack),
                 "custom_kokoro": True,
@@ -474,11 +475,23 @@ def is_available(voice_key: str) -> bool:
     )
 
 
-def display_name(voice_key: str, custom: dict | None = None) -> str:
-    """Anzeigename: eigener Name aus der Config, sonst der Standardname."""
-    if custom and custom.get(voice_key):
-        return custom[voice_key]
-    return VOICES[voice_key]["label"]
+# Eigene Kommentare je Stimme (Config "voice_comments"), von main.py gesetzt
+COMMENTS = lambda: {}  # noqa: E731
+
+# Alte Zusätze, die früher fest im Namen standen (auch in umbenannten Namen)
+_OLD_TAGS = re.compile(r" \((?:Test|Test, langsam)\)|, Test(?=\)|$)|(?<=Katalogstimme), Test")
+
+
+def clean_label(label: str) -> str:
+    return _OLD_TAGS.sub("", label)
+
+
+def display_name(voice_key: str, custom: dict | None = None, comment: bool = True) -> str:
+    """Anzeigename: eigener Name aus der Config, sonst der Standardname –
+    dahinter der eigene Kommentar in Klammern (comment=False: ohne)."""
+    name = clean_label(custom[voice_key] if custom and custom.get(voice_key) else VOICES[voice_key]["label"])
+    note = (COMMENTS() or {}).get(voice_key) if comment else None
+    return f"{name} ({note})" if note else name
 
 
 def available_voices(custom: dict | None = None, visibility: dict | None = None) -> list[dict]:
@@ -486,7 +499,8 @@ def available_voices(custom: dict | None = None, visibility: dict | None = None)
     sync_clone_voices()
     ensure_pocket_catalog()
     return [
-        {"key": key, "label": display_name(key, custom), "default_label": data["label"],
+        {"key": key, "label": display_name(key, custom), "default_label": clean_label(data["label"]),
+         "name": display_name(key, custom, comment=False),
          "qwen": is_qwen(key), "styleable": data.get("engine") == "qwen",
          "pocket": is_pocket(key), "custom": data.get("group") == "Eigene Stimmen"}
         for key, data in list(VOICES.items())
@@ -510,7 +524,8 @@ def voice_catalog(custom: dict | None = None, visibility: dict | None = None,
         if not usable:
             continue
         groups.setdefault(data.get("group", "Sonstige"), []).append({
-            "key": key, "label": display_name(key, custom),
+            "key": key, "label": display_name(key, custom, comment=False),
+            "comment": (COMMENTS() or {}).get(key, ""),
             "visible": is_visible(key, visibility),
             "download": needs_download(key),
             "shared": key in (shared or ()),

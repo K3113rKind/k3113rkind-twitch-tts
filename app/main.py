@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import pronounce
+from . import voices as voices_module
 from .config import ConfigStore
 from .player import PAUSE_BETWEEN_CHUNKS_S, Broadcaster, ChatSpeaker
 from .stream import AudioStream
@@ -65,6 +66,7 @@ app = FastAPI(title="K3113rkind's Twitch TTS")
 
 config = ConfigStore()
 pronounce.CONFIG = config  # Aussprache-Liste
+voices_module.COMMENTS = lambda: config.get("voice_comments")  # Kommentare hinter dem Namen
 tts = TTS()
 for _engine, _count in (config.get("workers") or {}).items():
     if _engine in tts.POOL_ENGINES:
@@ -1253,7 +1255,7 @@ async def clone_rename(name: str, body: dict):
     changes: dict = {}
     if config.get("voice") != key(config.get("voice") or ""):
         changes["voice"] = key(config.get("voice"))
-    for field in ("voice_labels", "voice_visibility"):
+    for field in ("voice_labels", "voice_visibility", "voice_comments"):
         d = dict(config.get(field) or {})
         moved = {key(k): v for k, v in d.items()}
         if moved != d:
@@ -1291,6 +1293,9 @@ async def clone_delete(name: str):
     labels = dict(config.get("voice_labels") or {})
     if any(k in labels for k in keys):
         changes["voice_labels"] = {k: v for k, v in labels.items() if k not in keys}
+    notes = dict(config.get("voice_comments") or {})
+    if any(k in notes for k in keys):
+        changes["voice_comments"] = {k: v for k, v in notes.items() if k not in keys}
     vis = dict(config.get("voice_visibility") or {})
     if any(k in vis for k in keys):
         changes["voice_visibility"] = {k: v for k, v in vis.items() if k not in keys}
@@ -1417,7 +1422,7 @@ def _voice_list(keys) -> list[dict]:
     out = []
     for key in keys or []:
         if key in VOICES and is_available(key):
-            out.append({"key": key, "label": display_name(key, labels),
+            out.append({"key": key, "label": display_name(key, labels, comment=False),
                         "lang": VOICES[key].get("lang", "d")})
     return out
 
