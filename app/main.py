@@ -131,6 +131,7 @@ def _status() -> dict:
         "channel": twitch.channel if twitch else None,
         "loading": state["loading"],
         "warming": tts.warming,
+        "warm_paused": getattr(tts, "warm_paused", False),
         "warming_voice": (display_name(tts.warming_voice, config.get("voice_labels"))
                           if tts.warming and tts.warming_voice in VOICES else ""),
         "voice": config.get("voice"),
@@ -959,9 +960,27 @@ def _marked_voices() -> list[str]:
     return [k for k in config.get("warm_voices") or [] if k in VOICES and is_available(k)]
 
 
+WARM_PAUSE_IDLE_S = float(os.environ.get("WARM_PAUSE_IDLE_S", "4") or 4)
+
+
+def _wait_chat_pause() -> None:
+    """Vorlesen hat Vorrang: vor jeder Stimme warten, bis der Chat (bzw.
+    Testtext) eine Pause von WARM_PAUSE_IDLE_S Sekunden macht."""
+    if speaker.idle_for() >= WARM_PAUSE_IDLE_S:
+        return
+    tts.warm_paused = True
+    try:
+        while speaker.idle_for() < WARM_PAUSE_IDLE_S:
+            time.sleep(0.5)
+    finally:
+        tts.warm_paused = False
+
+
 def _warm_voices(keys: list[str]) -> None:
-    """Nacheinander aufwärmen; Kokoro lädt nur sein Stimmpaket (klein)."""
+    """Nacheinander aufwärmen; Kokoro lädt nur sein Stimmpaket (klein).
+    Pausiert, solange vorgelesen wird."""
     for key in keys:
+        _wait_chat_pause()
         try:
             if is_qwen(key) or is_pocket(key) or is_ext(key):
                 tts.warmup(key)

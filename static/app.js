@@ -392,7 +392,15 @@ function setPaused(p) {
 
 // Aufwärmen im Aktivitätsfenster: Beginn und Ende als eine Zeile
 let warmingLine = null;  // {key, name, since}
+let warmPauseKey = null;
 function showWarming(s) {
+  if (s.warm_paused && !warmPauseKey) {
+    warmPauseKey = "warmpause:" + Date.now();
+    statusSet(warmPauseKey, "Aufwärmen pausiert – Vorlesen hat Vorrang …");
+  } else if (!s.warm_paused && warmPauseKey) {
+    statusSet(warmPauseKey, "Aufwärmen fortgesetzt (Pause im Chat)");
+    warmPauseKey = null;
+  }
   const name = s.warming ? (s.warming_voice || "Stimme") : "";
   if (warmingLine && warmingLine.name !== name) {
     const secs = Math.round((Date.now() - warmingLine.since) / 1000);

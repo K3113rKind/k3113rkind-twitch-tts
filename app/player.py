@@ -133,6 +133,9 @@ class ChatSpeaker:
         self._queue: deque[QueuedMessage] = deque()
         self._queue_event = asyncio.Event()
         self._last_spoken: dict[str, float] = {}
+        # für das Aufwärmen im Hintergrund: läuft gerade Chat/Text? (siehe idle_for)
+        self._speaking = False
+        self._last_activity = 0.0
         self._worker: asyncio.Task | None = None
         self._skip = asyncio.Event()
         self._current_id = 0
@@ -269,6 +272,13 @@ class ChatSpeaker:
         """Abort the currently playing message, jump to the next one."""
         self._skip.set()
 
+    def idle_for(self) -> float:
+        """Sekunden ohne Vorlesen (0 = spricht gerade oder es wartet etwas)."""
+        if self._speaking or self._queue:
+            self._last_activity = time.monotonic()
+            return 0.0
+        return time.monotonic() - self._last_activity
+
     @property
     def queue_size(self) -> int:
         return len(self._queue)
@@ -317,11 +327,15 @@ class ChatSpeaker:
             self._current_raw = msg.raw  # lückenlos für test_active
             self._queue.remove(msg)
             await self._push_queue_state()
+            self._speaking = True
             try:
                 await self._speak(msg)
             except Exception as exc:
                 log.error("TTS für Nachricht von %s fehlgeschlagen: %s", msg.username, exc)
                 await self.broadcaster.send({"type": "error", "message": str(exc)})
+            finally:
+                self._speaking = False
+                self._last_activity = time.monotonic()
 
     def _pick_next(self) -> QueuedMessage | None:
         """Welche Nachricht als Nächstes? Mit einem Rechenprozess strikt der

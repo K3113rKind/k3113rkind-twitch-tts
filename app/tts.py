@@ -212,6 +212,14 @@ def _install_eos_hold(model) -> None:
     talker.generate = generate
 
 
+def _low(fn, *args, **kwargs):
+    """Aufwärm-Auftrag mit niedrigster Priorität: wartende Chat-Abschnitte
+    bekommen einen frei werdenden Rechenprozess immer zuerst."""
+    from .qwen_pool import with_priority
+
+    return with_priority((time.monotonic() + 86400, 0), fn, *args, **kwargs)
+
+
 def _qwen_text(chunk: str) -> str:
     chunk = chunk.rstrip()
     if not chunk:
@@ -1137,7 +1145,7 @@ class TTS:
                 par = int(os.environ.get("QWEN_LOAD_PARALLEL", "0") or 0) or (
                     len(allowed) if "0.6B" in spec["model"] else 3)
                 with ThreadPoolExecutor(max(1, min(par, len(allowed)))) as ex:
-                    list(ex.map(lambda i: self._pool.submit(dict(args), worker=i), allowed))
+                    list(ex.map(lambda i: _low(self._pool.submit, dict(args), worker=i), allowed))
                 log.info("Qwen in %d Rechenprozessen geladen in %.0f s",
                          len(allowed), time.perf_counter() - t0)
                 return
@@ -1172,7 +1180,7 @@ class TTS:
 
             job = dict(args, text="Hallo.", ref_txt=None, ref_codes=None)
             with ThreadPoolExecutor(pool.workers) as ex:
-                list(ex.map(lambda i: pool.submit(dict(job), worker=i), range(pool.workers)))
+                list(ex.map(lambda i: _low(pool.submit, dict(job), worker=i), range(pool.workers)))
             log.info("%s in %d Rechenprozess(en) vorbereitet in %.0f s", voice_key, pool.workers,
                      time.perf_counter() - t0)
         except Exception as exc:  # Aufwärmen darf den Betrieb nie verhindern
@@ -1204,7 +1212,7 @@ class TTS:
 
                 n = pool.workers
                 with ThreadPoolExecutor(n) as ex:
-                    list(ex.map(lambda i: pool.submit(dict(args), worker=i), range(n)))
+                    list(ex.map(lambda i: _low(pool.submit, dict(args), worker=i), range(n)))
             log.info("Pocket %s in %d Rechenprozess%s vorgeladen in %.0f s", voice_key, n,
                      "" if n == 1 else "en", time.perf_counter() - t0)
         except Exception as exc:  # Aufwärmen darf den Betrieb nie verhindern
