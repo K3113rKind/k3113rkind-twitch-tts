@@ -198,11 +198,83 @@ def ends_sentence(word: str) -> bool:
     return word.endswith((".", "!", "?", "…"))
 
 
-def pick_windows(words, ideal: float, count: int = CANDIDATES) -> list[tuple[int, int]]:
+class Envelope:
+    """Pegelverlauf der Stimmspur (10-ms-Raster) – um Schnitte nur in echte
+    Sprechpausen zu legen. Whispers Wortzeiten sind oft um 50–200 ms daneben;
+    ein Schnitt dort trennt den letzten Laut ab oder beginnt mitten im Wort.
+    Eine Vorlage, die mitten im Wort endet, bringt Qwen/Pocket bei, ebenfalls
+    abgehackt zu enden."""
+
+    STEP = 0.01
+
+    @classmethod
+    def from_file(cls, path: Path) -> "Envelope":
+        import soundfile as sf
+
+        audio, sr = sf.read(path, dtype="float32", always_2d=True)
+        return cls(audio.mean(axis=1), sr)
+
+    def __init__(self, x, sr: int) -> None:
+        import numpy as np
+
+        win = max(1, int(sr * self.STEP))
+        n = len(x) // win
+        self.rms = np.sqrt(np.mean(x[: n * win].reshape(n, win) ** 2, axis=1)) if n else np.zeros(1)
+        self.length = len(x) / sr
+        voiced = self.rms[self.rms > self.rms.max() * 0.05] if n else self.rms
+        level = float(np.percentile(voiced, 75)) if len(voiced) else 0.0
+        self.quiet_level = level * 0.12  # ~ -18 dB unter dem Sprechpegel
+
+    def _i(self, t: float) -> int:
+        return max(0, min(len(self.rms) - 1, int(t / self.STEP)))
+
+    def quiet_after(self, t: float, limit: float, need: float = 0.03) -> float | None:
+        """Beginn der ersten ruhigen Stelle (mind. need s) zwischen t und
+        limit, sonst None (Sprechen läuft durch = Wort geht weiter)."""
+        run_len, need_n = 0, max(1, int(need / self.STEP))
+        for k in range(self._i(t), self._i(min(limit, self.length)) + 1):
+            if self.rms[k] < self.quiet_level:
+                run_len += 1
+                if run_len >= need_n:
+                    return (k - need_n + 1) * self.STEP
+            else:
+                run_len = 0
+        return None
+
+    def quiet_before(self, t: float, limit: float, need: float = 0.03) -> float | None:
+        """Ende der letzten ruhigen Stelle zwischen limit und t (rückwärts)."""
+        run_len, need_n = 0, max(1, int(need / self.STEP))
+        for k in range(self._i(t), self._i(max(limit, 0.0)) - 1, -1):
+            if self.rms[k] < self.quiet_level:
+                run_len += 1
+                if run_len >= need_n:
+                    return (k + need_n) * self.STEP
+            else:
+                run_len = 0
+        return None
+
+    def start_of(self, words, i: int) -> float | None:
+        """Sauberer Anfang vor Wort i oder None (beginnt mitten im Wort)."""
+        lo = max(words[i - 1].end - 0.05 if i > 0 else 0.0, words[i].start - 0.4)
+        return self.quiet_before(words[i].start + 0.03, lo)
+
+    def end_of(self, words, j: int) -> float | None:
+        """Sauberes Ende nach Wort j oder None (endet mitten im Wort, z. B.
+        weil die Aufnahme dort aufhört)."""
+        hi = min(words[j + 1].start + 0.05 if j + 1 < len(words) else self.length,
+                 words[j].end + 0.45)
+        return self.quiet_after(max(words[j].end - 0.05, words[j].start), hi)
+
+
+def pick_windows(words, ideal: float, count: int = CANDIDATES,
+                 env: Envelope | None = None) -> list[tuple[int, int]]:
     """Die besten, hörbar verschiedenen Abschnitte (bester zuerst).
     Bewertung wie bisher: Satzgrenzen, Länge nahe am Ziel, keine langen
-    Pausen, sicher erkannte Wörter."""
+    Pausen, sicher erkannte Wörter. Mit env nur Abschnitte, die in einer
+    echten Pause beginnen und enden (kein halbes Wort am Rand)."""
     lo, hi = max(ideal - 2, 3.0), ideal + 2
+    ok_start = [env.start_of(words, k) is not None for k in range(len(words))] if env else None
+    ok_end = [env.end_of(words, k) is not None for k in range(len(words))] if env else None
     scored = []
     for i in range(len(words)):
         for j in range(i, len(words)):
@@ -218,6 +290,8 @@ def pick_windows(words, ideal: float, count: int = CANDIDATES) -> list[tuple[int
             score -= abs(dur - ideal) * 0.5
             score -= sum(max(0.0, g - 0.6) for g in gaps) * 2
             score += 4 * (sum(w.probability for w in seq) / len(seq))
+            if env is not None and not (ok_start[i] and ok_end[j]):
+                score -= 100  # nur, wenn es gar nicht anders geht
             scored.append((score, i, j))
     scored.sort(reverse=True)
     # Überschneiden ist erlaubt (bei kurzen Videos sonst nur ein Kandidat),
@@ -241,12 +315,20 @@ def candidates_dir(name: str) -> Path:
     return ref_dir() / ".kandidaten" / name
 
 
-def cut(vocals: Path, words, i: int, j: int, dst: Path) -> dict:
-    """Abschnitt i..j als dst.wav (24 kHz mono, Lautheit angeglichen) + dst.txt."""
+def cut(vocals: Path, words, i: int, j: int, dst: Path, env: Envelope | None = None) -> dict:
+    """Abschnitt i..j als dst.wav (24 kHz mono, Lautheit angeglichen) + dst.txt.
+    Schnitte liegen in der nächsten echten Pause (env), nicht stur auf
+    Whispers Wortzeiten – so bleibt der letzte Laut vollständig."""
     prev_end = words[i - 1].end if i > 0 else 0.0
     next_start = words[j + 1].start if j + 1 < len(words) else words[j].end + PAD_S
     start = max(prev_end, words[i].start - PAD_S, 0.0)
     end = min(next_start, words[j].end + PAD_S)
+    if env is not None:
+        q0, q1 = env.start_of(words, i), env.end_of(words, j)
+        if q0 is not None:
+            start = max(0.0, q0 - 0.06)
+        if q1 is not None:
+            end = min(env.length, q1 + 0.08)
     dur = end - start
     text = " ".join(w.word for w in words[i:j + 1])
 
@@ -260,7 +342,7 @@ def cut(vocals: Path, words, i: int, j: int, dst: Path) -> dict:
     return {"start": round(start, 1), "end": round(end, 1), "seconds": round(dur, 1), "text": text}
 
 
-def cut_candidates(vocals: Path, words, windows, name: str) -> dict:
+def cut_candidates(vocals: Path, words, windows, name: str, env: Envelope | None = None) -> dict:
     """Alle Kandidaten nach .kandidaten/NAME/1..n, Kandidat 1 (der beste)
     zusätzlich als NAME.wav/.txt – die Stimme ist also sofort nutzbar und
     lässt sich in der Oberfläche auf einen anderen Kandidaten umstellen."""
@@ -269,7 +351,7 @@ def cut_candidates(vocals: Path, words, windows, name: str) -> dict:
         shutil.rmtree(folder, ignore_errors=True)
     cands = []
     for n, (i, j) in enumerate(windows, 1):
-        info = cut(vocals, words, i, j, folder / str(n))
+        info = cut(vocals, words, i, j, folder / str(n), env)
         cands.append({"idx": n, **info})
     best = folder / "1"
     tmp = ref_dir() / f".{name}.wav.tmp"
@@ -322,7 +404,14 @@ def main() -> None:
         step(f"Erkannt ({len(words)} Wörter, {words[-1].end - words[0].start:.1f} s): "
              f"{heard[:160]}{'…' if len(heard) > 160 else ''}")
         step("Beste Abschnitte wählen …")
-        result = cut_candidates(vocals, words, pick_windows(words, args.sekunden), args.name)
+        env = Envelope.from_file(vocals)
+        windows = pick_windows(words, args.sekunden, env=env)
+        clean = sum(1 for i, j in windows if env.start_of(words, i) is not None
+                    and env.end_of(words, j) is not None)
+        if clean < len(windows):
+            step(f"Hinweis: {len(windows) - clean} Ausschnitt(e) ohne saubere Pause am Rand – "
+                 "die Aufnahme ist dafür zu knapp geschnitten.")
+        result = cut_candidates(vocals, words, windows, args.name, env)
         result["language"] = transcribe.language
         ensure_models()
         print("ERGEBNIS " + json.dumps(result, ensure_ascii=False), flush=True)
