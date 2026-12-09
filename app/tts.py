@@ -987,18 +987,22 @@ class TTS:
         except Exception as exc:
             log.warning("Aufwärmen übersprungen: %s", exc)
             return
+        if self.pool_active:
+            spec = voices_mod.VOICES[voice_key]
+            args = dict(repo=spec["model"], speaker=spec.get("speaker"),
+                        ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"),
+                        text=WARMUP_TEXTS[0])
+            allowed = sorted(self._pool._allowed(spec["model"]))
+            if self._pool.is_warm(args, allowed):
+                log.info("Stimme %s ist schon warm – kein Aufwärmen nötig", voice_key)
+                return
         self.warming = True
         t0 = time.perf_counter()
         log.info("Aufwärmen: lade %s …", voice_key)
         try:
             if self.pool_active:
-                spec = voices_mod.VOICES[voice_key]
                 from concurrent.futures import ThreadPoolExecutor
 
-                args = dict(repo=spec["model"], speaker=spec.get("speaker"),
-                            ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"),
-                            text=WARMUP_TEXTS[0])
-                allowed = sorted(self._pool._allowed(spec["model"]))
                 # Gleichzeitig laden: beim Laden braucht ein Modell kurzzeitig
                 # deutlich mehr Speicher. 0.6B ist klein -> alle auf einmal;
                 # 1.7B höchstens 3 gleichzeitig (QWEN_LOAD_PARALLEL überschreibt)
@@ -1028,11 +1032,16 @@ class TTS:
         """Pocket: Modell und Stimm-Vorlage in allen Rechenprozessen vorab laden
         (beides ist langsam und passierte sonst beim ersten Text in jedem
         Prozess einzeln)."""
-        self.warming = True
-        t0 = time.perf_counter()
         spec = voices_mod.VOICES[voice_key]
         args = dict(text="Hallo.", language=spec["language"], voice=spec.get("voice"),
                     ref_wav=spec.get("ref_wav"))
+        existing = self._pools.get("pocket")
+        if existing is not None and hasattr(existing, "is_warm") and existing.is_warm(
+                args, range(existing.workers)):
+            log.info("Stimme %s ist schon warm – kein Aufwärmen nötig", voice_key)
+            return
+        self.warming = True
+        t0 = time.perf_counter()
         try:
             pool = self.pool_for("pocket")
             if pool is None:

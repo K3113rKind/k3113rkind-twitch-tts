@@ -89,3 +89,14 @@ def test_pin_never_evicts(monkeypatch):
     assert pool.submit({"repo": A, "text": "x", "_pin": True}) is None  # passt nicht -> nichts tun
     assert pool._loaded[0] == [C] and spawns == [0]
     pool.shutdown()
+
+
+def test_is_warm_after_job_and_reset_on_recycle(monkeypatch):
+    pool, spawns = make_pool(1, 1, monkeypatch)
+    args = {"repo": A, "text": "x"}
+    assert not pool.is_warm(args, [0])
+    pool.submit(dict(args))
+    assert pool.is_warm(args, [0])
+    pool.submit({"repo": B, "text": "x"})  # anderes Modell -> Neustart, nichts mehr warm
+    assert not pool.is_warm(args, [0])
+    pool.shutdown()

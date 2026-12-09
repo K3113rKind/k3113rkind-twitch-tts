@@ -80,6 +80,19 @@ def _big_workers_default() -> int:
     return max(1, int((gb - 6) // 8)) if gb else 2
 
 
+def voice_fingerprint(args: dict) -> tuple:
+    """Kennung einer vorbereiteten Stimme: Modell, Sprecher bzw. Vorlage samt
+    Änderungszeit (neue Vorlage -> nicht mehr warm)."""
+    def stamp(path):
+        try:
+            return os.path.getmtime(path) if path else None
+        except OSError:
+            return None
+
+    return (args.get("repo") or args.get("language"), args.get("speaker") or args.get("voice"),
+            args.get("ref_wav"), stamp(args.get("ref_wav")), stamp(args.get("ref_txt")))
+
+
 def _mem_available_gb() -> float | None:
     try:
         for line in open("/proc/meminfo"):
@@ -229,6 +242,8 @@ class QwenPool:
         # welche Modelle (Qwen: Repo, Pocket: Sprache) jeder Prozess geladen
         # hat – zuletzt benutztes am Ende
         self._loaded: list[list] = [[] for _ in range(workers)]
+        # welche Stimmen (Modell + Vorlage) jeder Prozess schon vorbereitet hat
+        self._warm: list[set] = [set() for _ in range(workers)]
         self._recycling: set[int] = set()
         # Modelle je Prozess warm halten (1 = wie früher: nur eins)
         self.keep = 1
@@ -340,6 +355,7 @@ class QwenPool:
                 if p is None or p.is_alive() or i in self._recycling:
                     continue
                 self._loaded[i] = []
+                self._warm[i] = set()
                 log.error("%s-Rechenprozess %d beendet (Code %s) – wird neu gestartet",
                           self.engine, i + 1, p.exitcode)
                 for jid, (fut, wi) in list(self._futures.items()):
@@ -367,10 +383,19 @@ class QwenPool:
                         self.engine, i + 1, exc)
         with self._cond:
             self._loaded[i] = []
+            self._warm[i] = set()
             self._spawn(i)
             self._recycling.discard(i)
         log.info("%s-Rechenprozess %d neu gestartet für Modellwechsel (%s -> %s), Speicher frei",
                  self.engine, i + 1, old_model, new_model)
+
+    def is_warm(self, args: dict, workers) -> bool:
+        """Haben alle diese Prozesse die Stimme schon vorbereitet (Modell
+        geladen, Vorlage verarbeitet)? Dann ist kein Aufwärmen nötig."""
+        fp = voice_fingerprint(args)
+        with self._cond:
+            return bool(workers) and all(fp in self._warm[i] and not (i in self._recycling)
+                                         for i in workers)
 
     def ram_used(self) -> float:
         return sum(model_gb(m) for lst in self._loaded for m in lst)
@@ -486,7 +511,10 @@ class QwenPool:
                 fut: Future = Future()
                 self._futures[jid] = (fut, i)
             self._inqs[i].put((jid, dict(args)))
-            return fut.result()
+            result = fut.result()
+            with self._cond:
+                self._warm[i].add(voice_fingerprint(args))
+            return result
         finally:
             with self._cond:
                 self._idle.add(i)

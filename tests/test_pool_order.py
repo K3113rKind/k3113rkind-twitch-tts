@@ -15,6 +15,7 @@ def _stub_pool(workers=4):
     p._waiting, p._ticket, p._idle, p._closed = [], 0, set(range(workers)), False
     p._futures, p._next_id = {}, 0
     p._loaded, p._recycling = [[] for _ in range(workers)], set()
+    p._warm = [set() for _ in range(workers)]
     p.keep, p.pinned, p.pin_args, p.ram_used_other = 1, None, None, (lambda: 0.0)
     started = []
 
