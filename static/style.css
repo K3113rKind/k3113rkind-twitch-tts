@@ -427,6 +427,13 @@ a.btn-secondary.hidden { display: none; }
   background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--text);
   border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent);
 }
+.warm-item { display: inline-flex; align-items: stretch; }
+.warm-item .warm-chip:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.warm-x { border: 1px solid #b33; border-left: none; background: transparent; color: #f55; padding: 0 0.55rem;
+  border-radius: 0 999px 999px 0; cursor: pointer; font-size: 0.8rem; }
+.warm-x:hover { background: #b333; }
+.warm-x-all { flex-basis: 100%; text-align: left; border: none; background: none; color: #f55; cursor: pointer;
+  font-size: 0.78rem; padding: 0.2rem 0; }
 .warm-chip.active { background: color-mix(in srgb, var(--accent) 25%, transparent); border-color: var(--accent); font-weight: 600; }
 
 /* Vorhandene eigene Stimmen als Karten: Name/Größe, Text, Knöpfe darunter */

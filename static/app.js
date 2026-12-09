@@ -480,8 +480,43 @@ function renderWarm(list) {
       el.voice.dispatchEvent(new Event("change"));
       applyNow(b, "/api/apply/voice");
     });
-    box.append(b);
+    const wrap = document.createElement("span");
+    wrap.className = "warm-item";
+    wrap.append(b);
+    if (w.key !== stdVoiceKey) {  // Standardstimme bleibt immer warm
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "warm-x";
+      x.textContent = "✕";
+      x.title = "Entladen (Modell geht mit, wenn keine andere warme Stimme darauf läuft)";
+      x.addEventListener("click", () => unloadWarm({ voice: w.key }, x));
+      wrap.append(x);
+    }
+    box.append(wrap);
   }
+  if (list.some((w) => w.key !== stdVoiceKey)) {
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "warm-x-all";
+    all.textContent = "✕ Alle entladen (außer ★ Standard)";
+    all.addEventListener("click", () => {
+      if (confirm("Alle aufgewärmten Stimmen außer der Standardstimme entladen?")) unloadWarm({ all: true }, all);
+    });
+    box.append(all);
+  }
+}
+
+async function unloadWarm(body, btn) {
+  btn.disabled = true;
+  const res = await fetch("/api/unload", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }).catch(() => null);
+  const data = res ? await res.json().catch(() => ({})) : {};
+  if (!res || !res.ok) { showError(data.detail || "Entladen fehlgeschlagen."); btn.disabled = false; return; }
+  hideError();
+  warmSig = "";  // neu zeichnen
+  const st = await fetch("/api/status").then((r) => r.json()).catch(() => null);
+  if (st && st.warm) renderWarm(st.warm);
 }
 
 // Knopf oben: Standardstimme (im Hintergrund warm) direkt verwenden

@@ -174,6 +174,10 @@ def _worker_main(idx: int, inq, outq, share, engine_name: str = "qwen") -> None:
         if job is None:
             return
         jid, args = job
+        if "_forget" in args:  # Stimme / Modell entladen (keine Antwort nötig)
+            _forget_qwen(engines, args["_forget"])
+            outq.put((jid, True, None))
+            continue
         try:
             t0 = time.perf_counter()
             engine = engines.get(args["repo"])
@@ -194,6 +198,49 @@ def _worker_main(idx: int, inq, outq, share, engine_name: str = "qwen") -> None:
             outq.put((jid, False, f"{type(exc).__name__}: {exc}"))
 
 
+def _free_memory() -> None:
+    import gc
+
+    from .tts import release_memory
+
+    gc.collect()
+    release_memory()
+
+
+def _forget_qwen(engines: dict, f: dict) -> None:
+    """Im Rechenprozess: Vorlage einer Stimme verwerfen, mit drop das ganze Modell."""
+    engine = engines.get(f.get("repo"))
+    if engine is None:
+        return
+    if f.get("drop"):
+        engines.pop(f["repo"], None)
+        engine._clone_prompts.clear()
+        engine._model = None
+        del engine
+        _free_memory()
+        logging.getLogger(__name__).info("Modell %s entladen", f["repo"])
+    elif f.get("ref_wav"):
+        for key in [k for k in engine._clone_prompts if k[1] == f["ref_wav"]]:
+            engine._clone_prompts.pop(key, None)
+
+
+def _forget_pocket(engines: dict, f: dict) -> None:
+    engine = engines.get(f.get("language"))
+    if engine is None:
+        return
+    if f.get("drop"):
+        engines.pop(f["language"], None)
+        engine._models.clear()
+        engine._states.clear()
+        del engine
+        _free_memory()
+        logging.getLogger(__name__).info("Pocket %s entladen", f["language"])
+    elif f.get("ref_wav"):
+        engine.forget(f["ref_wav"])
+    else:
+        engine._states.pop((f["language"], f.get("voice")), None)
+
+
 def _pocket_worker(inq, outq) -> None:
     """Pocket TTS in einem eigenen Prozess."""
     from .pocket import PocketEngine
@@ -204,6 +251,10 @@ def _pocket_worker(inq, outq) -> None:
         if job is None:
             return
         jid, args = job
+        if "_forget" in args:
+            _forget_pocket(engines, args["_forget"])
+            outq.put((jid, True, None))
+            continue
         try:
             t0 = time.perf_counter()
             engine = engines.get(args["language"])
@@ -396,6 +447,33 @@ class QwenPool:
         with self._cond:
             return bool(workers) and all(fp in self._warm[i] and not (i in self._recycling)
                                          for i in workers)
+
+    def unload(self, args: dict) -> int:
+        """Vorbereitete Stimme in allen Prozessen verwerfen. Hat ein Prozess
+        danach keine warme Stimme dieses Modells mehr, wird das Modell dort
+        entladen (außer dem der Standardstimme). Liefert die Zahl der Prozesse."""
+        fp = voice_fingerprint(args)
+        model = fp[0]
+        hit = 0
+        with self._cond:
+            if not self._started:
+                return 0
+            for i in range(self.workers):
+                if fp not in self._warm[i]:
+                    continue
+                self._warm[i].discard(fp)
+                drop = (model in self._loaded[i] and model != self.pinned
+                        and not any(w[0] == model for w in self._warm[i]))
+                if drop:
+                    self._loaded[i].remove(model)
+                key = "repo" if self.engine == "qwen" else "language"
+                msg = {key: model, "ref_wav": args.get("ref_wav"),
+                       "voice": args.get("voice"), "drop": drop}
+                jid = self._next_id
+                self._next_id += 1
+                self._inqs[i].put((jid, {"_forget": msg}))
+                hit += 1
+        return hit
 
     def ram_used(self) -> float:
         return sum(model_gb(m) for lst in self._loaded for m in lst)

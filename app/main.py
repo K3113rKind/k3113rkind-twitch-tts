@@ -162,6 +162,28 @@ async def put_config(changes: dict):
         raise HTTPException(400, f"Ungültiger Wert: {exc}")
 
 
+@app.post("/api/unload")
+async def unload_voice(body: dict):
+    """Aufgewärmte Stimme entladen ({"voice": key}) oder alle außer der
+    Standardstimme ({"all": true}). Das Modell geht mit, wenn in einem
+    Prozess keine andere warme Stimme mehr darauf läuft."""
+    std = config.get("standard_voice") or ""
+    if body.get("all"):
+        voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
+        keys = [w["key"] for w in _warm_list(voices) if w["key"] != std]
+    else:
+        voice = str(body.get("voice") or "")
+        if voice not in VOICES:
+            raise HTTPException(404, "Unbekannte Stimme.")
+        if voice == std:
+            raise HTTPException(400, "Die Standardstimme bleibt immer warm – erst eine andere festlegen.")
+        keys = [voice]
+    n = 0
+    for key in keys:
+        n += await asyncio.to_thread(tts.unload_voice, key)
+    return {"ok": True, "voices": len(keys), "processes": n}
+
+
 @app.post("/api/standard_voice")
 async def apply_standard_voice(body: dict):
     """Standardstimme übernehmen und gleich aufwärmen (leer = keine)."""
@@ -824,7 +846,13 @@ def _warm_defaults(with_current: bool) -> None:
     current = config.get("voice")
     order = []
     if config.get("warm_all"):
+        # erst jedes Modell (über eine Stimme), dann alle übrigen eigenen
+        # Stimmen – deren Vorlagen kosten nur Sekunden und wenige MB
         order += _one_voice_per_model()
+        voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
+        order += [v["key"] for v in voices
+                  if v.get("custom") and (v.get("qwen") or v.get("pocket")) and v["key"] not in order
+                  and v["key"] not in (std, current)]
     if std and is_available(std) and (tts.keep_models > 1 or not with_current or std == current):
         order.append(std)
     if with_current and current and current not in order:

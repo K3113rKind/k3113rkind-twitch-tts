@@ -870,6 +870,26 @@ class TTS:
         pool.ram_used_other = lambda me=pool: sum(
             p.ram_used() for p in list(self._pools.values()) if p is not me and hasattr(p, "ram_used"))
 
+    def _pool_args(self, voice_key: str):
+        """(Pool, Stimm-Argumente) einer Qwen-/Pocket-Stimme, sonst (None, None)."""
+        spec = voices_mod.VOICES[voice_key]
+        if voices_mod.is_pocket(voice_key):
+            return self._pools.get("pocket"), dict(
+                language=spec["language"], voice=spec.get("voice"), ref_wav=spec.get("ref_wav"))
+        if voices_mod.is_qwen(voice_key):
+            return self._pools.get("qwen"), dict(
+                repo=spec["model"], speaker=spec.get("speaker"),
+                ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"))
+        return None, None
+
+    def unload_voice(self, voice_key: str) -> int:
+        """Stimme in allen Rechenprozessen entladen (Modell mit, wenn es dort
+        sonst keine warme Stimme mehr hat). Liefert die Zahl der Prozesse."""
+        pool, args = self._pool_args(voice_key)
+        if pool is None or not hasattr(pool, "unload"):
+            return 0
+        return pool.unload(args)
+
     def warm_state(self, voice_key: str) -> tuple[int, int] | None:
         """In wie vielen der zuständigen Rechenprozesse ist diese Stimme schon
         vorbereitet? (warm, zuständig) – None ohne Rechenprozesse."""
