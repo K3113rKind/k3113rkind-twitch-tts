@@ -59,7 +59,9 @@
     if (!res || !res.ok) return;
     const job = await res.json();
     if (job.url && !ui.url.value) ui.url.value = job.url;  // nach Tab neu öffnen
-    if ((job.running || job.meta) && !opened) {  // läuft etwas/liegt ein Video bereit: Bereich zeigen
+    // nur aufklappen, solange gerechnet wird – ein fertiges Video öffnet den
+    // Bereich beim Neuladen nicht mehr (sonst gilt der gemerkte Zustand)
+    if (job.running && !opened) {
       opened = true;
       const fold = document.getElementById("fold-yt");
       if (fold) fold.open = true;
