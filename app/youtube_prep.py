@@ -164,7 +164,15 @@ def translate(texts: list[str], src: str, quiet: bool = False) -> list[str]:
     chain: list[tuple] = []
     try:
         if not quiet:
-            step(f"Lade Übersetzer {src}→de (beim ersten Mal Download) …")
+            try:
+                from huggingface_hub import snapshot_download
+
+                snapshot_download(f"Helsinki-NLP/opus-mt-{src}-de", local_files_only=True)
+                first = False
+            except Exception:
+                first = True
+            step(f"Übersetze mit Opus-MT {src}→de" + (" (lade Modell einmalig herunter)" if first else "")
+                 + " …")
         chain = [_load_mt(f"Helsinki-NLP/opus-mt-{src}-de")]
     except Exception:
         if src == "en":

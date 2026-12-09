@@ -36,6 +36,17 @@ MIN_SHIFT_S = 2.5  # Kandidaten unterscheiden sich in Anfang oder Ende um mindes
 PAD_S = 0.15  # Luft vor/nach dem Abschnitt
 
 
+def _hf_cached(repo: str) -> bool:
+    """Liegt das Hugging-Face-Modell schon im Cache (kein Download nötig)?"""
+    try:
+        from huggingface_hub import snapshot_download
+
+        snapshot_download(repo, local_files_only=True)
+        return True
+    except Exception:
+        return False
+
+
 def step(text: str) -> None:
     print(f"SCHRITT: {text}", flush=True)
 
@@ -118,8 +129,11 @@ def separate(source: Path, work: Path) -> Path:
     to_wav(source, stereo, 44100, 2)
     vocals = work / "stimme_stereo.wav"
     if Path(SEPARATOR_PYTHON).is_file():
-        step("Stimme von Musik trennen (BS-RoFormer, beim ersten Mal Modell-Download) …")
         os.makedirs(SEPARATOR_MODELS, exist_ok=True)
+        model = os.environ.get("SEPARATOR_MODEL", "model_bs_roformer_ep_317_sdr_12.9755.ckpt")
+        first = not (Path(SEPARATOR_MODELS) / model).is_file()
+        step("Stimme von Musik trennen (BS-RoFormer" + (", lade Modell einmalig herunter" if first else "")
+             + ") …")
         worker = Path(__file__).with_name("separate_worker.py")
         res = subprocess.run([SEPARATOR_PYTHON, str(worker), str(stereo), str(vocals),
                               SEPARATOR_MODELS], capture_output=True, text=True)
@@ -162,7 +176,9 @@ def separate_demucs(stereo: Path, work: Path) -> Path:
 
 # ---------------------------------------------------------- 3. Abschrift
 def transcribe(path: Path, work: Path):
-    step(f"Abschreiben (Whisper {WHISPER_MODEL}, beim ersten Mal Download) …")
+    first = "/" not in WHISPER_MODEL and not _hf_cached(f"Systran/faster-whisper-{WHISPER_MODEL}")
+    step(f"Abschreiben (Whisper {WHISPER_MODEL}" + (", lade Modell einmalig herunter" if first else "")
+         + ") …")
     import soundfile as sf
     from faster_whisper import WhisperModel
 
@@ -367,7 +383,9 @@ def ensure_models() -> None:
     from huggingface_hub import snapshot_download
 
     for repo in QWEN_BASE_MODELS.values():
-        step(f"Modell {repo.split('/')[-1]} prüfen (beim ersten Mal ~2–4 GB Download) …")
+        if _hf_cached(repo):
+            continue  # schon da – nichts anzeigen
+        step(f"Lade Modell {repo.split('/')[-1]} einmalig herunter (~2–4 GB) …")
         snapshot_download(repo)
 
 
