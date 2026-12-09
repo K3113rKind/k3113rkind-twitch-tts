@@ -870,6 +870,33 @@ class TTS:
         pool.ram_used_other = lambda me=pool: sum(
             p.ram_used() for p in list(self._pools.values()) if p is not me and hasattr(p, "ram_used"))
 
+    def warm_state(self, voice_key: str) -> tuple[int, int] | None:
+        """In wie vielen der zuständigen Rechenprozesse ist diese Stimme schon
+        vorbereitet? (warm, zuständig) – None ohne Rechenprozesse."""
+        try:
+            spec = voices_mod.VOICES[voice_key]
+            if voices_mod.is_pocket(voice_key):
+                pool = self._pools.get("pocket")
+                if pool is None or not hasattr(pool, "_warm"):
+                    return None
+                args = dict(language=spec["language"], voice=spec.get("voice"), ref_wav=spec.get("ref_wav"))
+                workers = list(range(pool.workers))
+            elif voices_mod.is_qwen(voice_key):
+                pool = self._pools.get("qwen")
+                if pool is None or not hasattr(pool, "_warm"):
+                    return None
+                args = dict(repo=spec["model"], speaker=spec.get("speaker"),
+                            ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"))
+                workers = sorted(pool._allowed(spec["model"]))
+            else:
+                return None
+            from .qwen_pool import voice_fingerprint
+
+            fp = voice_fingerprint(args)
+            return sum(1 for i in workers if fp in pool._warm[i]), len(workers)
+        except Exception:
+            return None
+
     def set_keep_models(self, n: int) -> None:
         """Wie viele Modelle je Rechenprozess warm bleiben (1–3). Weniger als
         vorher: überzählige verschwinden beim nächsten Modellwechsel."""

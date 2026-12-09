@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=43">
+<link rel="stylesheet" href="/static/style.css?v=44">
 </head>
 <body>
 <main class="panel">
@@ -49,6 +49,10 @@
         <button id="apply-voice" type="button" class="grow" title="Diese Stimme sofort verwenden">Wechseln</button>
       </div>
       <button id="std-voice" type="button" class="std-voice" disabled title="Die im Hintergrund warm gehaltene Standardstimme sofort verwenden (festlegen unter „Rechenprozesse“)">★ Keine Standardstimme festgelegt</button>
+      <div class="warm-box">
+        <div class="warm-title">Aufgewärmt <span class="muted">(antippen = sofort verwenden)</span></div>
+        <div id="warm-list" class="warm-list"><span class="muted">–</span></div>
+      </div>
     </div>
   </section>
 
@@ -348,7 +352,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=66"></script>
+<script src="/static/app.js?v=67"></script>
 <script src="/static/youtube.js?v=10"></script>
 </body>
 </html>

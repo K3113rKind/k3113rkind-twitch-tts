@@ -97,8 +97,21 @@ async def _ensure_loaded(voice: str) -> None:
         state["loading"] = False
 
 
+def _warm_list(voices: list[dict]) -> list[dict]:
+    """Aktuell aufgewärmte Qwen-/Pocket-Stimmen (für die Anzeige oben)."""
+    out = []
+    for v in voices:
+        if not (v.get("qwen") or v.get("pocket")):
+            continue
+        st = tts.warm_state(v["key"])
+        if st and st[0] > 0:
+            out.append({"key": v["key"], "label": v["label"], "warm": st[0], "of": st[1]})
+    return out
+
+
 def _status() -> dict:
     twitch: TwitchChatClient | None = state["twitch"]
+    voices = available_voices(config.get("voice_labels"), config.get("voice_visibility"))
     return {
         "running": twitch is not None,
         "connected": bool(twitch and twitch.connected),
@@ -108,7 +121,8 @@ def _status() -> dict:
         "voice": config.get("voice"),
         "standard_voice": config.get("standard_voice") or "",
         "error": state["error"],
-        "voices": available_voices(config.get("voice_labels"), config.get("voice_visibility")),
+        "voices": voices,
+        "warm": _warm_list(voices),
         "queue_size": speaker.queue_size,
         "test_active": speaker.test_active,
         "listeners": broadcaster.count,

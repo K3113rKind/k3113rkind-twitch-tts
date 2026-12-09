@@ -417,3 +417,31 @@ a.btn-secondary.hidden { display: none; }
 /* Stimmen-Auswahl im Bereich „Stimmen-Wechsel“: im Fluss statt schwebend –
    sonst schneidet der Seitenrahmen die Liste ab, wenn der Bereich unten liegt */
 .fold .voice-pool .multi-panel { position: static; margin-top: 0.3rem; box-shadow: none; }
+
+/* Aufgewärmte Stimmen (unter dem Standard-Knopf) */
+.warm-box { margin-top: 0.5rem; padding: 0.45rem 0.55rem; border: 1px dashed var(--line); border-radius: 6px; }
+.warm-title { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.35rem; }
+.warm-list { display: flex; flex-wrap: wrap; gap: 0.35rem; font-size: 0.8rem; }
+.warm-chip {
+  padding: 0.25rem 0.6rem; border-radius: 999px; font: inherit; font-size: 0.8rem; cursor: pointer;
+  background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.warm-chip.active { background: color-mix(in srgb, var(--accent) 25%, transparent); border-color: var(--accent); font-weight: 600; }
+
+/* Vorhandene eigene Stimmen als Karten: Name/Größe, Text, Knöpfe darunter */
+#clone-list { display: flex; flex-direction: column; gap: 0.5rem; }
+#clone-list li.clone-card {
+  display: block; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.7rem;
+}
+#clone-list li.clone-card:last-child { border-bottom: 1px solid var(--line); }
+#clone-list .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+#clone-list .card-head .name { font-size: 1rem; }
+#clone-list .clone-card > .meta {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  white-space: normal; overflow: hidden; margin: 0.25rem 0 0.5rem; font-size: 0.82rem;
+}
+#clone-list .card-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; }
+#clone-list .card-actions > * { width: 100%; text-align: center; }
+#clone-list .card-actions .danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+@media (max-width: 480px) { #clone-list .card-actions { grid-template-columns: repeat(2, 1fr); } }

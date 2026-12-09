@@ -408,6 +408,7 @@ function applyStatus(s) {
   if (typeof s.voice === "string") el.voice.dataset.active = s.voice;
   if (typeof s.standard_voice === "string") stdVoiceKey = s.standard_voice;
   fillVoices(s.voices || []);
+  if (Array.isArray(s.warm)) renderWarm(s.warm);
   if (s.workers) fillWorkers(s.workers);
   if (s.last_perf && !el.perf.textContent) showPerf(s.last_perf);
   if (s.error) showError(s.error); else hideError();
@@ -452,6 +453,35 @@ function fillStandardVoices(voices) {
     sel.append(o);
   }
   sel.value = list.some((v) => v.key === want) ? want : "";
+}
+
+// Liste der aufgewärmten Stimmen unter dem Standard-Knopf; antippen = verwenden
+let warmSig = "";
+function renderWarm(list) {
+  const box = $("warm-list");
+  const active = el.voice.dataset.active || "";
+  const sig = JSON.stringify([list, active, stdVoiceKey]);
+  if (!box || sig === warmSig) return;
+  warmSig = sig;
+  box.innerHTML = "";
+  if (!list.length) {
+    box.innerHTML = '<span class="muted">Keine – Qwen-/Pocket-Stimmen werden beim „Wechseln“ aufgewärmt.</span>';
+    return;
+  }
+  for (const w of list) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "warm-chip" + (w.key === active ? " active" : "");
+    b.textContent = (w.key === stdVoiceKey ? "★ " : "") + w.label + (w.warm < w.of ? ` (${w.warm}/${w.of})` : "");
+    b.title = w.warm < w.of ? `In ${w.warm} von ${w.of} Rechenprozessen warm` : "In allen Rechenprozessen warm";
+    b.addEventListener("click", () => {
+      el.voice.value = w.key;
+      el.voice.dataset.selected = w.key;
+      el.voice.dispatchEvent(new Event("change"));
+      applyNow(b, "/api/apply/voice");
+    });
+    box.append(b);
+  }
 }
 
 // Knopf oben: Standardstimme (im Hintergrund warm) direkt verwenden
@@ -701,12 +731,7 @@ for (const input of [el.channel, el.voice, el.readUser, el.usernameStyle, el.rea
 el.voice.addEventListener("change", () => {
   el.voice.dataset.selected = el.voice.value;
   updateTemperatureRow();
-  // Qwen-/Pocket-Stimme schon beim Auswählen vorladen, nicht erst bei "Wechseln"
-  const opt = el.voice.selectedOptions[0];
-  if (opt && (opt.dataset.qwen || opt.dataset.pocket)) {
-    fetch("/api/warmup", { method: "POST", headers: { "Content-Type": "application/json" },
-                           body: JSON.stringify({ voice: el.voice.value }) }).catch(() => {});
-  }
+  // Aufgewärmt wird erst bei „Wechseln“ (nicht schon beim Durchblättern der Liste)
 });
 el.style.addEventListener("change", () => { updateTemperatureRow(); saveConfig(); });
 el.tempo.addEventListener("change", saveConfig);
@@ -1394,7 +1419,20 @@ async function loadCloneList() {
     exp.title = "Aufnahme + Text als ZIP herunterladen";
     exp.href = `/api/clone/voices/${encodeURIComponent(v.name)}/export`;
     exp.setAttribute("download", `stimme-${v.name}.zip`);
-    li.append(name, meta, cands, ren, exp, btn);
+    // Karte: oben Name und Größe, darunter der Text, darunter die Knöpfe
+    li.className = "clone-card";
+    const head = document.createElement("div");
+    head.className = "card-head";
+    const size = document.createElement("span");
+    size.className = "muted";
+    size.textContent = `${v.kb} KB`;
+    head.append(name, size);
+    meta.textContent = v.text || "– kein Text –";
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    btn.classList.add("danger");
+    actions.append(cands, ren, exp, btn);
+    li.append(head, meta, actions);
     el.cloneList.append(li);
   }
 }
