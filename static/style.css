@@ -356,3 +356,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   .activity .twitch-actions #startstop { grid-column: span 2; }
 }
 .voice-box .voice-buttons button#preview-voice { flex: 0 0 auto; }
+
+/* Stimmen-Auswahl im Bereich „Stimmen-Wechsel“: im Fluss statt schwebend –
+   sonst schneidet der Seitenrahmen die Liste ab, wenn der Bereich unten liegt */
+.fold .voice-pool .multi-panel { position: static; margin-top: 0.3rem; box-shadow: none; }
