@@ -35,6 +35,9 @@ services:
       - RAM_RESERVE_GB=${RAM_RESERVE_GB:-10}
       # Füllzeichen hinter dem Satzende gegen verschluckte letzte Laute (1 = an)
       - QWEN_END_FIX=${QWEN_END_FIX:-0}
+      # Gegen abgeschnittene letzte Wörter: Ende-Token so viele Frames sperren,
+      # wenn das Modell enden will (0 = aus)
+      - QWEN_EOS_HOLD=${QWEN_EOS_HOLD:-1}
       # Eigene Stimmen schneller, aber ungenauer (nur Stimm-Fingerabdruck, 1 = an)
       - QWEN_CLONE_FAST=${QWEN_CLONE_FAST:-0}
       # Eigene Stimmen: neu erzeugen, wenn das Ergebnis nicht nach der Vorlage

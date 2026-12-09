@@ -164,6 +164,54 @@ QWEN_END_FIX = os.environ.get("QWEN_END_FIX", "0").strip() not in ("0", "false",
 QWEN_END_TAIL = " ^."
 
 
+# Hauptursache der abgeschnittenen letzten Wörter: Qwen wählt das Ende-Token
+# (Codec-EOS) oft genau auf dem Frame, auf dem der letzte Laut noch voll
+# klingt – das Modell ist sich dabei sicher (>99 %), es ist kein Zufall.
+# Abhilfe (wie mlx-audio PR #1167, dort 10/42 -> 1/42 abgehackte Takes):
+# Will das Modell enden, wird das Ende-Token für QWEN_EOS_HOLD Frames
+# gesperrt – das Modell spricht den Laut aus und klingt ab, danach darf es
+# enden. 0 = aus.
+QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
+
+
+def _install_eos_hold(model) -> None:
+    """talker.generate so umhüllen, dass jeder Aufruf einen frischen
+    EOS-Hold-Prozessor bekommt (Zustand je Satz und Zeile)."""
+    if QWEN_EOS_HOLD <= 0:
+        return
+    import torch
+    from transformers import LogitsProcessor, LogitsProcessorList
+
+    talker = model.model.talker
+    eos = int(model.model.config.talker_config.codec_eos_token_id)
+
+    class EosHold(LogitsProcessor):
+        def __init__(self) -> None:
+            self.left = None  # je Zeile: noch zu haltende Frames (-1 = noch nicht ausgelöst)
+
+        def __call__(self, input_ids, scores):
+            if self.left is None:
+                self.left = torch.full((scores.shape[0],), -1, dtype=torch.long, device=scores.device)
+            p_eos = torch.softmax(scores.float(), dim=-1)[:, eos]
+            trigger = (self.left < 0) & (p_eos > 0.3)
+            self.left = torch.where(trigger, torch.full_like(self.left, QWEN_EOS_HOLD), self.left)
+            hold = self.left > 0
+            if bool(hold.any()):
+                scores = scores.clone()
+                scores[hold, eos] = float("-inf")
+                self.left = torch.where(hold, self.left - 1, self.left)
+            return scores
+
+    original = talker.generate
+
+    def generate(*args, **kwargs):
+        procs = LogitsProcessorList(kwargs.pop("logits_processor", None) or [])
+        procs.append(EosHold())
+        return original(*args, logits_processor=procs, **kwargs)
+
+    talker.generate = generate
+
+
 def _qwen_text(chunk: str) -> str:
     chunk = chunk.rstrip()
     if not chunk:
@@ -445,6 +493,10 @@ class QwenEngine:
                     self._decode_s += time.perf_counter() - t
 
             tokenizer.decode = timed_decode
+            try:
+                _install_eos_hold(model)
+            except Exception as exc:  # ohne Hold läuft es wie bisher
+                log.warning("EOS-Hold nicht aktiv: %s", exc)
             self._model = model
             self._repo = repo_id
 
@@ -655,8 +707,10 @@ class TTS:
             temperature = ("pocket-v4",) + POCKET_PARAMS
         elif voices_mod.is_ext(voice_key):
             temperature = None  # nutzen weder Temperatur noch Anweisung
-        # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen
-        return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, "ende2")
+        # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
+        # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
+        marker = f"ende3-h{QWEN_EOS_HOLD}" if voices_mod.is_qwen(voice_key) else "ende2"
+        return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:
         """Läuft diese Stimme über Zwischenspeicher/Vorab-Berechnung? Qwen
