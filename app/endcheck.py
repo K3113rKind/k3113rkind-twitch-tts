@@ -105,3 +105,86 @@ def complete(samples, sr: int, text: str) -> bool | None:
     if not ok:
         log.info("Satzende unvollständig? erwartet »%s«, gehört »…%s«", target, " ".join(heard[-3:]))
     return ok
+
+
+# ---------------------------------------------------------------------------
+# Füllsatz abschneiden: Qwen bekommt hinter den echten Satz einen kurzen
+# Füllsatz („… Alles klar.“). Das echte letzte Wort liegt dann nicht mehr am
+# Ende, wo Qwen abbricht oder Silben verschluckt. Hier wird der Füllsatz
+# wieder entfernt – an der Pause zwischen echtem Satz und Füllsatz.
+
+def _silence_gaps(x: np.ndarray, sr: int, min_gap_s: float = 0.08) -> list[tuple[int, int]]:
+    """Pausen (Start, Ende in Samples): 10-ms-Fenster deutlich unter dem
+    Sprechpegel, mindestens min_gap_s lang."""
+    win = max(1, int(0.01 * sr))
+    n = len(x) // win
+    if n < 3:
+        return []
+    rms = np.sqrt(np.mean(x[: n * win].reshape(n, win) ** 2, axis=1))
+    voiced = rms[rms > rms.max() * 0.05]
+    level = float(np.percentile(voiced, 60)) if len(voiced) else float(rms.max())
+    quiet = rms < level * 0.06  # ca. -24 dB unter dem Sprechpegel
+    gaps, start = [], None
+    for i, q in enumerate(list(quiet) + [False]):
+        if q and start is None:
+            start = i
+        elif not q and start is not None:
+            if (i - start) * win >= min_gap_s * sr:
+                gaps.append((start * win, i * win))
+            start = None
+    return gaps
+
+
+def cut_filler(samples, sr: int, text: str, filler: str) -> np.ndarray | None:
+    """Audio bis zum Ende des echten Satzes (ohne Füllsatz), oder None, wenn
+    die Stelle nicht sicher zu finden ist. Bevorzugt Whisper-Wortzeiten,
+    sonst die letzte Pause vor dem Füllsatz."""
+    x = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if len(x) == 0:
+        return None
+    nz = np.nonzero(np.abs(x) > 1e-4)[0]
+    if len(nz) == 0:
+        return None
+    x_end = int(nz[-1]) + 1
+    gaps = [g for g in _silence_gaps(x[:x_end], sr) if g[0] > int(0.3 * sr)]
+    cut = None
+    exp, fill = words(text), words(filler)
+    model = _load() if (enabled() and exp) else None
+    if model is not None:
+        tail_s = 5.0
+        off = max(0, x_end - int(tail_s * sr))
+        y = x[off:x_end]
+        if sr != 16000:
+            m = int(len(y) * 16000 / sr)
+            y = np.interp(np.linspace(0, len(y) - 1, m), np.arange(len(y)), y).astype(np.float32)
+        try:
+            segs, _ = model.transcribe(np.concatenate([y, np.zeros(8000, np.float32)]), language="de",
+                                       beam_size=1, vad_filter=False, word_timestamps=True,
+                                       condition_on_previous_text=False)
+            heard = [(words(w.word), w.start, w.end) for s in segs for w in (s.words or [])]
+            heard = [(ws[0], a, b) for ws, a, b in heard if ws]
+        except Exception as exc:
+            log.info("Füllsatz: Wortzeiten nicht ermittelbar: %s", exc)
+            heard = []
+        # erstes Wort des Füllsatzes von hinten suchen; davor endet der echte Satz
+        if len(heard) > len(fill):
+            k = len(heard) - len(fill)
+            if all(difflib.SequenceMatcher(None, a, b).ratio() >= 0.6
+                   for a, (b, _, _) in zip(fill, heard[k:])):
+                fill_start = off + int(heard[k][1] * sr)
+                word_end = off + int(heard[k - 1][2] * sr)
+                # in der Pause dazwischen schneiden (falls vorhanden), sonst knapp vor dem Füllsatz
+                inside = [g for g in gaps if g[0] < fill_start and g[1] > word_end - int(0.05 * sr)]
+                cut = inside[-1][0] + int(0.04 * sr) if inside else max(word_end, fill_start - int(0.03 * sr))
+    if cut is None and gaps:
+        # ohne Spracherkennung: letzte Pause, nach der noch etwa der Füllsatz kommt
+        # die letzte Pause, nach der nur noch etwa so viel kommt wie der Füllsatz
+        rest = [g for g in gaps if 0.25 <= (x_end - g[1]) / sr <= 0.5 + 0.09 * len(filler)]
+        if rest:
+            cut = rest[-1][0] + int(0.04 * sr)
+    if cut is None or cut < int(0.2 * sr):
+        return None
+    out = x[:cut].copy()
+    ramp = min(len(out), int(0.012 * sr))
+    out[-ramp:] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, ramp))).astype(np.float32)
+    return out

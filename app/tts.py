@@ -177,6 +177,8 @@ QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
 # Token mitlaufend („simuliertes Streaming“ – Standard von qwen_tts nur beim
 # Klonen; Presets/VoiceDesign bekommen den ganzen Satz). Mit dem ganzen Satz
 # weiß das Modell, wo er endet. 0 = Verhalten wie bisher.
+# Füllsatz hinter jedem Abschnitt, der danach wieder abgeschnitten wird (leer = aus)
+QWEN_FILLER = os.environ.get("QWEN_FILLER", " Alles klar.")
 QWEN_CLONE_NONSTREAM = os.environ.get("QWEN_CLONE_NONSTREAM", "1").strip() not in ("0", "false", "no", "")
 QWEN_END_RETRIES = max(0, int(os.environ.get("QWEN_END_RETRIES", "2") or 0))
 # Weiches Ende jedes Abschnitts (ms), gegen das harte Abschalten am Satzende
@@ -608,7 +610,8 @@ class QwenEngine:
             with self._lock:
                 trim = 0
                 prompt = None
-                qtext = _qwen_text(chunk)  # die gen-Lambdas lesen es beim Aufruf
+                # mit Füllsatz: das echte letzte Wort liegt nicht mehr am Ende
+                qtext = _qwen_text(chunk) + (QWEN_FILLER if QWEN_FILLER else "")
                 if ref_wav:
                     prompt = self._clone_prompt(ref_wav, ref_txt)
                     ref_code = getattr(prompt[0], "ref_code", None) if prompt else None
@@ -619,13 +622,13 @@ class QwenEngine:
                         text=qtext, language="German",
                         voice_clone_prompt=prompt,
                         non_streaming_mode=QWEN_CLONE_NONSTREAM,
-                        max_new_tokens=_qwen_token_budget(chunk),
+                        max_new_tokens=_qwen_token_budget(qtext),
                         temperature=temperature,
                     )
                 else:
                     gen = lambda: self._model.generate_custom_voice(  # noqa: E731
                         text=qtext, language="German", speaker=speaker,
-                        max_new_tokens=_qwen_token_budget(chunk),
+                        max_new_tokens=_qwen_token_budget(qtext),
                         temperature=temperature,
                         instruct=instruct or None,
                     )
@@ -669,6 +672,19 @@ class QwenEngine:
                 # („Danke“ -> „Dank“, app/endcheck.py). Dann neu rechnen – mit
                 # Füllzeichen hinter dem Satzende und/oder anderem Startwert –
                 # und den ersten vollständigen Versuch nehmen.
+                filler_done = False
+                if QWEN_FILLER:
+                    cut = endcheck.cut_filler(wavs[0], int(sr), chunk, QWEN_FILLER)
+                    if cut is not None:
+                        log.info("Abschnitt %d/%d: Füllsatz abgeschnitten (%.2f s -> %.2f s)",
+                                 i, len(chunks), len(wavs[0]) / sr, len(cut) / sr)
+                        wavs, filler_done = [cut], True
+                    else:  # Schnittstelle nicht sicher gefunden: ohne Füllsatz neu
+                        log.warning("Abschnitt %d/%d: Füllsatz nicht sicher trennbar – neu ohne",
+                                    i, len(chunks))
+                        qtext = _qwen_text(chunk)
+                        wavs, sr = run(QWEN_SEED)
+
                 def ending_ok(w, r) -> bool:
                     dur = len(w[0]) / int(r)
                     if dur >= _qwen_token_budget(chunk) / QWEN_STEPS_PER_SECOND - 0.5:
@@ -686,7 +702,7 @@ class QwenEngine:
                         return False
                     return True
 
-                if not QWEN_END_FIX and not ending_ok(wavs, sr):
+                if not QWEN_END_FIX and not filler_done and not ending_ok(wavs, sr):
                     log.warning("Abschnitt %d/%d: letztes Wort unvollständig (»…%s«) – neu",
                                 i, len(chunks), chunk[-30:])
                     tries = [(chunk.rstrip() + QWEN_END_TAIL, QWEN_SEED),
@@ -800,7 +816,7 @@ class TTS:
             temperature = None  # nutzen weder Temperatur noch Anweisung
         # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
         # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
-        marker = f"ende8-n{int(QWEN_CLONE_NONSTREAM)}-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
+        marker = f"ende9-f{QWEN_FILLER.strip()!r}-n{int(QWEN_CLONE_NONSTREAM)}-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
         return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:
