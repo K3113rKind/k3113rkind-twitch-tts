@@ -1121,6 +1121,9 @@ class TTS:
             if self._pool.is_warm(args, allowed):
                 log.info("Stimme %s ist schon warm – kein Aufwärmen nötig", voice_key)
                 return
+            st = self.warm_state(voice_key)
+            if st:  # Diagnose: wo fehlt sie?
+                log.info("Stimme %s warm in %d von %d Prozessen – wärme den Rest auf", voice_key, *st)
         self.warming, self.warming_voice = True, voice_key
         t0 = time.perf_counter()
         log.info("Aufwärmen: lade %s …", voice_key)
