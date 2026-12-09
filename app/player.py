@@ -137,6 +137,9 @@ class ChatSpeaker:
         # für das Aufwärmen im Hintergrund: läuft gerade Chat/Text? (siehe idle_for)
         self._speaking = False
         self._last_activity = 0.0
+        # zuletzt gesprochene Nachricht als Audio (Diagnose: /api/last_audio.wav)
+        self.last_audio: list = []
+        self.last_audio_sr = 24000
         self._worker: asyncio.Task | None = None
         self._skip = asyncio.Event()
         self._current_id = 0
@@ -707,6 +710,10 @@ class ChatSpeaker:
 
                 pause = np.zeros(int(PAUSE_BETWEEN_CHUNKS_S * result.sample_rate), dtype=np.float32)
                 samples = np.concatenate([pause, samples])
+            if idx == 0:
+                self.last_audio = []
+            self.last_audio.append(samples)
+            self.last_audio_sr = result.sample_rate
             _, skipped = await self._wait_or_skip(self.audio.play(samples))
             if skipped:
                 break

@@ -351,6 +351,28 @@ async def warmup_voice(body: dict):
     return {"ok": True}
 
 
+@app.get("/api/last_audio.wav")
+async def last_audio():
+    """Zuletzt gesprochene Nachricht bzw. Hörprobe als WAV – genau so, wie sie
+    in den Stream ging (Diagnose, z. B. hartes Satzende)."""
+    import numpy as np
+
+    if not speaker.last_audio:
+        raise HTTPException(404, "Noch nichts gesprochen.")
+    x = np.concatenate(speaker.last_audio)
+    pcm = (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
+    buf = io.BytesIO()
+    import wave
+
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(int(speaker.last_audio_sr))
+        w.writeframes(pcm)
+    return Response(buf.getvalue(), media_type="audio/wav",
+                    headers={"Content-Disposition": 'attachment; filename="letzte-ausgabe.wav"'})
+
+
 @app.post("/api/preview")
 async def preview(request: Request):
     """Hörprobe: fester Satz mit der eingestellten Stimme (oder {"voice": …}
