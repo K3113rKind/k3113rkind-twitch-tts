@@ -1220,11 +1220,25 @@ async function startClone(overwrite = false) {
     el.cloneStart.disabled = false;
     return;
   }
+  // Gestartet: Eingaben leeren, damit die nächste Stimme frisch beginnt
+  if (res.ok) clearCloneInputs();
   showCloneStatus(await res.json().catch(() => ({ running: true, name, log: [] })));
   if (!clonePoll) clonePoll = setInterval(pollClone, 1500);
 }
 
+function clearCloneInputs() {
+  el.cloneUrl.value = "";
+  el.cloneFile.value = "";
+  el.cloneName.value = "";
+  $("clone-tstart").value = "";
+  $("clone-tend").value = "";
+  $("clone-singing").checked = false;
+}
+
 el.cloneStart.addEventListener("click", () => startClone(false));
+// Link und Datei schließen sich aus: das eine wählen leert das andere
+el.cloneFile.addEventListener("change", () => { if (el.cloneFile.files.length) el.cloneUrl.value = ""; });
+el.cloneUrl.addEventListener("input", () => { if (el.cloneUrl.value.trim()) el.cloneFile.value = ""; });
 // ------------------------------------------- Aufnahme vom Gerätemikrofon
 // 12 s aufnehmen und sofort als neue Stimme "aufnahmeNN" erstellen
 // (umbenennen geht danach in der Stimmenliste). Browser erlauben das
