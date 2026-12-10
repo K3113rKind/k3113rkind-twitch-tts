@@ -1199,7 +1199,8 @@ async def _clone_germanize(name: str, lang: str = "de") -> int:
     first = max([int(p.stem) for p in folder.glob("*.wav") if p.stem.isdigit()] or [0]) + 1
     temperature = config.get("qwen_temperature")
     word, tag = LANG_WORD[lang]
-    clone_job["log"].append(f"Erzeuge {len(texts)} {word} Vorlagen mit {VOICES[voice]['label']} …")
+    clone_job["log"].append(f"Erzeuge {len(texts)} {word} Varianten zur Auswahl mit {VOICES[voice]['label']} "
+                            "– danach die beste als Vorlage übernehmen …")
     base = time.monotonic() + 3600  # Chat/Testtexte gehen vor
     done = 0
 
@@ -1214,10 +1215,10 @@ async def _clone_germanize(name: str, lang: str = "de") -> int:
         (folder / f"{idx}.{lang}").write_text("", encoding="utf-8")
         os.replace(folder / f".{idx}.wav.tmp", folder / f"{idx}.wav")
         done += 1
-        clone_job["log"].append(f"{word.capitalize()} Vorlage {done} von {len(texts)} fertig")
+        clone_job["log"].append(f"{word.capitalize()} Variante {done} von {len(texts)} fertig")
 
     await asyncio.gather(*(one(k, t) for k, t in enumerate(texts)))
-    clone_job["log"].append(f"Fertig – unter „Ausschnitte“ die {word}n Vorlagen ({tag}) anhören und "
+    clone_job["log"].append(f"Fertig – unter „Ausschnitte“ die {word}n Varianten ({tag}) anhören und "
                             "die beste mit „Diesen nehmen“ übernehmen.")
     return len(texts)
 
