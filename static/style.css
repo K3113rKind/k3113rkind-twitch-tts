@@ -593,3 +593,17 @@ a.btn-secondary.hidden { display: none; }
 .status-log .line.running .run-cancel { margin-left: auto; flex: none; width: auto; padding: 0 0.5rem; font-size: 0.75rem;
   border: 1px solid #b33; background: transparent; color: #f55; border-radius: 999px; cursor: pointer; line-height: 1.5; }
 .status-log .line.running .run-cancel:hover { background: #b333; }
+
+/* Satzliste beim Stimme erstellen */
+.sent-bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0.3rem 0 0.4rem; }
+.sent-bar > span { flex: 1 1 12rem; }
+.sent-bar > span.warn { color: var(--warn); }
+.sent-bar button { width: auto; padding: 0.4rem 0.8rem; }
+.sent-list li { align-items: center; }
+.sent-list li.chosen { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.sent-list input[type=checkbox] { width: auto; margin: 0 0.1rem 0 0.3rem; accent-color: var(--accent); }
+.sent-list .sent-meta { flex: none; white-space: nowrap; font-size: 0.78rem; color: var(--muted); }
+.sent-list input.sent-text { flex: 1; min-width: 8rem; margin: 0; padding: 0.3rem 0.45rem; font-size: 0.88rem; }
+.sent-bar button { white-space: nowrap; }
+.sent-list li { flex-wrap: wrap; }
+@media (max-width: 560px) { .sent-list input.sent-text { flex-basis: 100%; } }

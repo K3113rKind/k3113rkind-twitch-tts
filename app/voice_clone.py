@@ -87,6 +87,26 @@ def fetch(source: str, work: Path, start: float | None = None, end: float | None
     return path
 
 
+def limit_length(path: Path, work: Path, no_end: bool) -> Path:
+    """Lange Aufnahmen begrenzen (Trennung und Abschrift dauern sonst ewig,
+    und hunderte Sätze will niemand durchhören)."""
+    if not no_end or MAX_SOURCE_S <= 0:
+        return path
+    res = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                          "default=nw=1:nk=1", str(path)], capture_output=True, text=True)
+    try:
+        dur = float(res.stdout.strip())
+    except ValueError:
+        return path
+    if dur <= MAX_SOURCE_S + 5:
+        return path
+    step(f"Aufnahme ist {_hms(dur)} lang – nehme die ersten {_hms(MAX_SOURCE_S)} "
+         "(mit Start/Ende lässt sich eine andere Stelle wählen)")
+    out = work / "quelle_begrenzt.wav"
+    run("ffmpeg", "-loglevel", "error", "-y", "-t", str(MAX_SOURCE_S), "-i", str(path), "-vn", str(out))
+    return out
+
+
 def to_wav(src: Path, dst: Path, rate: int, channels: int) -> None:
     run("ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-ac", str(channels),
         "-ar", str(rate), str(dst))
@@ -379,85 +399,78 @@ def cut_candidates(vocals: Path, words, windows, name: str, env: Envelope | None
     return {"name": name, **cands[0], "candidates": cands, "chosen": 1}
 
 
-# --------------------------------------- 4b. Gespräche: mehrere Sprecher
-def speaker_candidates(vocals: Path, words, name: str, ideal: float, work: Path,
-                       env: Envelope | None) -> dict | None:
-    """Mehrere Sprecher erkannt? Dann je Sprecher bis zu 2 Vorlagen aus ganzen
-    Sätzen (aneinandergereiht) – sonst None (normaler Ablauf)."""
+# ------------------------------------------- 4b. Satzliste zum Auswählen
+MAX_SENTENCES = int(os.environ.get("CLONE_MAX_SENTENCES", "40") or 40)
+MIN_SENTENCE_S, MAX_SENTENCE_S = 1.5, 15.0
+MAX_SOURCE_S = float(os.environ.get("CLONE_MAX_SOURCE_S", "300") or 300)
+
+
+def sentences_dir(name: str) -> Path:
+    return ref_dir() / ".saetze" / name
+
+
+def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelope | None) -> dict:
+    """Erkannte Sätze einzeln speichern (Hörprobe + Text) – die Vorlage stellt
+    man danach selbst aus angehakten Sätzen zusammen. Höchstens MAX_SENTENCES,
+    die besten nach Länge, sicherer Erkennung und sauberen Rändern; ganz
+    kurze („Yeah.“) und überlange fallen weg. Je Satz ein Stimm-Fingerabdruck
+    für „Ähnliche markieren“."""
     import numpy as np
     import soundfile as sf
 
     from . import sprecher
 
-    step("Sprecher unterscheiden …")
+    step("Sätze heraussuchen …")
     v24 = work / "stimme24.wav"
     to_wav(vocals, v24, 24000, 1)
     audio, _ = sf.read(v24, dtype="float32")
-    try:
-        enc = sprecher.SpeakerEncoder(QWEN_BASE_MODELS["0.6b"])
-        info: dict = {}
-        speakers = sprecher.diarize(audio, words, enc, info)
-        if info.get("utts"):
-            sc = ", ".join(f"{k}: {v:+.2f}".replace(".", ",") for k, v in sorted(info.get("scores", {}).items()))
-            step(f"{info['utts']} Äußerungen geprüft, Ähnlichkeit im Mittel "
-                 f"{info.get('sim_mean', 0):.2f}".replace(".", ",")
-                 + (f" · Trennschärfe je Sprecherzahl {sc}" if sc else ""))
-    except Exception as exc:  # Unterscheidung ist ein Zusatz – nie den Ablauf abbrechen
-        step(f"Sprecher-Unterscheidung nicht möglich ({str(exc)[:80]}) – nehme die Aufnahme als Ganzes")
-        return None
-    total = sum(s.seconds for s in speakers) or 1.0
-    # nur echte Gespräche: jeder angebotene Sprecher mit spürbarem Anteil
-    speakers = [s for s in speakers if s.seconds / total >= 0.12]
-    if len(speakers) < 2:
-        step("Ein Sprecher erkannt")
-        return None
-    step("Sprecher erkannt: " + ", ".join(f"{s.label} ({_hms(s.seconds)}, {len(s.utts)} Sätze)"
-                                           for s in speakers))
-    folder = candidates_dir(name)
+    utts = [u for u in sprecher.utterances(words) if MIN_SENTENCE_S <= u.dur <= MAX_SENTENCE_S]
+    if not utts:
+        raise RuntimeError("Keine brauchbaren Sätze gefunden (zu kurz oder keine Sprache).")
+
+    def score(u) -> float:
+        prob = sum(w.probability for w in words[u.i:u.j + 1]) / (u.j - u.i + 1)
+        clean = env is None or (env.start_of(words, u.i) is not None and env.end_of(words, u.j) is not None)
+        length = 1.0 - min(abs(u.dur - 5.0), 5.0) / 5.0  # 2,5–9 s am besten
+        return prob * 2 + length + (1.0 if clean else 0.0)
+
+    dropped = max(0, len(utts) - MAX_SENTENCES)
+    utts = sorted(sorted(utts, key=score, reverse=True)[:MAX_SENTENCES], key=lambda u: u.start)
+    folder = sentences_dir(name)
     if folder.is_dir():
         shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True, exist_ok=True)
-    cands, n = [], 0
-    for spk in speakers:
-        for utts in sprecher.pick_sets(spk, ideal):
-            n += 1
-            parts, texts = [], []
-            for u in utts:
-                a = env.start_of(words, u.i) if env else None
-                b = env.end_of(words, u.j) if env else None
-                a = max(0.0, (a - 0.06) if a is not None else u.start - 0.05)
-                b = min(len(audio) / 24000, (b + 0.08) if b is not None else u.end + 0.1)
-                piece = audio[int(a * 24000):int(b * 24000)].copy()
-                ramp = min(len(piece) // 4, int(0.03 * 24000))
-                if ramp > 1:
-                    piece[:ramp] *= np.linspace(0, 1, ramp)
-                    piece[-ramp:] *= np.linspace(1, 0, ramp)
-                parts += [piece, np.zeros(int(sprecher.GAP_S * 24000), np.float32)]
-                texts.append(u.text)
-            raw = work / f"spk{n}.wav"
-            sf.write(raw, np.concatenate(parts[:-1]), 24000)
-            dst = folder / str(n)
-            tmp = folder / f".{n}.wav.tmp"
-            run("ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-af", "loudnorm=I=-20:TP=-2",
-                "-ac", "1", "-ar", "24000", "-f", "wav", str(tmp))
-            text = " ".join(texts)
-            dst.with_suffix(".txt").write_text(text + "\n", encoding="utf-8")
-            label = f"Sprecher {spk.label} · {_hms(spk.seconds)} gesamt"
-            dst.with_suffix(".spk").write_text(label + "\n", encoding="utf-8")
-            os.replace(tmp, dst.with_suffix(".wav"))
-            secs = sum(len(p) for p in parts[:-1]) / 24000
-            cands.append({"idx": n, "start": round(utts[0].start, 1), "end": round(utts[-1].end, 1),
-                          "seconds": round(secs, 1), "text": text, "speaker": label})
-    if not cands:
-        return None
-    best = folder / "1"
-    tmp = ref_dir() / f".{name}.wav.tmp"
-    shutil.copyfile(best.with_suffix(".wav"), tmp)
-    shutil.copyfile(best.with_suffix(".txt"), ref_dir() / f"{name}.txt")
-    os.replace(tmp, ref_dir() / f"{name}.wav")
-    (folder / "gewaehlt").write_text("1\n", encoding="utf-8")
-    step("Je Sprecher Vorlagen aus ganzen Sätzen gebaut – unten den richtigen Sprecher wählen (▶ anhören)")
-    return {"name": name, **cands[0], "candidates": cands, "chosen": 1}
+    try:
+        enc = sprecher.SpeakerEncoder(QWEN_BASE_MODELS["0.6b"])
+    except Exception as exc:  # nur „Ähnliche markieren“ fehlt dann
+        step(f"Stimm-Fingerabdruck nicht verfügbar ({str(exc)[:80]}) – „Ähnliche markieren“ geht dann nicht")
+        enc = None
+    items = []
+    for n, u in enumerate(utts, 1):
+        a = env.start_of(words, u.i) if env else None
+        b = env.end_of(words, u.j) if env else None
+        a = max(0.0, (a - 0.06) if a is not None else u.start - 0.05)
+        b = min(len(audio) / 24000, (b + 0.08) if b is not None else u.end + 0.1)
+        piece = audio[int(a * 24000):int(b * 24000)].copy()
+        ramp = min(len(piece) // 4, int(0.02 * 24000))
+        if ramp > 1:
+            piece[:ramp] *= np.linspace(0, 1, ramp)
+            piece[-ramp:] *= np.linspace(1, 0, ramp)
+        sf.write(folder / f"{n}.wav", piece, 24000)
+        emb = None
+        if enc is not None:
+            try:
+                emb = [round(float(v), 5) for v in enc(audio[int(u.start * 24000):int(u.end * 24000)])]
+            except Exception:
+                emb = None
+        items.append({"idx": n, "start": round(a, 2), "end": round(b, 2),
+                      "seconds": round(len(piece) / 24000, 1), "text": u.text, "emb": emb,
+                      "chosen": False})
+    meta = {"name": name, "language": transcribe.language, "items": items}
+    (folder / "saetze.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    step(f"{len(items)} Sätze zur Auswahl" + (f" ({dropped} weitere weggelassen)" if dropped else "")
+         + " – unten anhören, anhaken und „Vorlage bauen“")
+    return {"name": name, "mode": "saetze", "sentences": len(items), "language": transcribe.language}
 
 
 # ---------------------------------------------------- 6. Base-Modelle
@@ -479,8 +492,6 @@ def main() -> None:
     ap.add_argument("--arbeit", required=True)
     ap.add_argument("--start", type=float, default=None, help="Ausschnitt ab Sekunde")
     ap.add_argument("--ende", type=float, default=None, help="Ausschnitt bis Sekunde")
-    ap.add_argument("--ein-sprecher", dest="ein_sprecher", action="store_true",
-                    help="keine Sprecher-Unterscheidung (Aufnahme als Ganzes)")
     ap.add_argument("--direkt", action="store_true",
                     help="eigene Mikrofonaufnahme: keine Musik drin, nicht trennen/enthallen")
     args = ap.parse_args()
@@ -498,6 +509,7 @@ def main() -> None:
     work.mkdir(parents=True, exist_ok=True)
     try:
         source = fetch(args.quelle, work, args.start, args.ende)
+        source = limit_length(source, work, args.ende is None)
         describe(source, "Quelle")
         if args.direkt:
             # Trennung/Enthallung frisst bei leisen, trockenen Handyaufnahmen
@@ -515,13 +527,10 @@ def main() -> None:
         step(f"Erkannt ({len(words)} Wörter, {words[-1].end - words[0].start:.1f} s): "
              f"{heard[:160]}{'…' if len(heard) > 160 else ''}")
         env = Envelope.from_file(vocals)
-        result = None
-        if not args.direkt and not args.ein_sprecher:
-            ensure_models()  # der Sprecher-Encoder steckt im Qwen-Base-Modell
-            result = speaker_candidates(vocals, words, args.name, args.sekunden, work, env)
-        if result is not None:
-            result["language"] = transcribe.language
-            ensure_models()
+        if not args.direkt:
+            # Link/Datei: Satzliste zum Selbst-Auswählen statt fertiger Vorlage
+            ensure_models()  # der Stimm-Fingerabdruck steckt im Qwen-Base-Modell
+            result = build_sentence_list(vocals, words, args.name, work, env)
             print("ERGEBNIS " + json.dumps(result, ensure_ascii=False), flush=True)
             return
         step("Beste Abschnitte wählen …")

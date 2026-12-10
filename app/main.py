@@ -1110,7 +1110,6 @@ async def _run_clone(source: str, name: str, seconds: float, root: str, direct: 
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-m", "app.voice_clone", "--quelle", source, "--name", name,
             "--sekunden", str(seconds), "--arbeit", work, *(["--direkt"] if direct else []),
-            *(["--ein-sprecher"] if single else []),
             *(["--start", str(start)] if start is not None else []),
             *(["--ende", str(end)] if end is not None else []),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=env,
@@ -1129,6 +1128,9 @@ async def _run_clone(source: str, name: str, seconds: float, root: str, direct: 
         code = await proc.wait()
         if code != 0 or not clone_job["result"]:
             clone_job["error"] = clone_job.get("last_line") or f"Abbruch mit Code {code}"
+        elif (clone_job["result"] or {}).get("mode") == "saetze":
+            # Satzliste: die Stimme entsteht erst mit „Vorlage bauen“
+            clone_job["log"].append("Fertig – unten Sätze anhören, anhaken und „Vorlage bauen“.")
         else:
             clone_job["log"].append("Fertig – die Stimme steht jetzt im Dropdown.")
             sync_clone_voices()
@@ -1324,6 +1326,111 @@ async def clone_text(body: dict):
     return {"ok": True}
 
 
+def _sent_dir(name: str) -> Path:
+    return ref_dir() / ".saetze" / name
+
+
+def _sent_meta(name: str) -> dict:
+    name = name.strip().lower()
+    if not CLONE_NAME.match(name):
+        raise HTTPException(400, "Ungültiger Name.")
+    f = _sent_dir(name) / "saetze.json"
+    if not f.is_file():
+        raise HTTPException(404, "Keine Satzliste für diese Stimme.")
+    return json.loads(f.read_text(encoding="utf-8"))
+
+
+@app.get("/api/clone/sentences/{name}")
+async def clone_sentences(name: str):
+    """Satzliste einer Stimme (aus „Stimme erstellen“) – ohne Fingerabdrücke."""
+    try:
+        meta = _sent_meta(name)
+    except HTTPException:
+        return {"name": name, "items": []}
+    items = [{k: v for k, v in it.items() if k != "emb"} | {"similar_ok": bool(it.get("emb"))}
+             for it in meta["items"]]
+    return {"name": meta["name"], "language": meta.get("language", "de"), "items": items}
+
+
+@app.get("/api/clone/sentences/{name}/{idx}.wav")
+async def clone_sentence_wav(name: str, idx: int):
+    meta = _sent_meta(name)
+    f = _sent_dir(meta["name"]) / f"{int(idx)}.wav"
+    if not f.is_file():
+        raise HTTPException(404, "Satz nicht gefunden.")
+    return FileResponse(f, media_type="audio/wav")
+
+
+@app.post("/api/clone/sentences/{name}/similar")
+async def clone_sentences_similar(name: str, body: dict):
+    """„Ähnliche markieren“: Sätze, deren Stimm-Fingerabdruck den angehakten
+    gleicht (mindestens so ähnlich wie der unähnlichste angehakte)."""
+    import numpy as np
+
+    meta = _sent_meta(name)
+    chosen = {int(i) for i in body.get("selected") or []}
+    items = [it for it in meta["items"] if it.get("emb")]
+    sel = [it for it in items if it["idx"] in chosen]
+    if not sel:
+        raise HTTPException(400, "Erst mindestens einen Satz anhaken (am besten 2–3).")
+    x = {it["idx"]: np.asarray(it["emb"], dtype=np.float32) for it in items}
+    for k in x:
+        x[k] /= max(float(np.linalg.norm(x[k])), 1e-9)
+    c = np.mean([x[it["idx"]] for it in sel], axis=0)
+    c /= max(float(np.linalg.norm(c)), 1e-9)
+    sim = {k: float(v @ c) for k, v in x.items()}
+    thr = min(sim[it["idx"]] for it in sel) - 0.03
+    if len(sel) == 1:
+        thr = max(thr, float(np.percentile(list(sim.values()), 60)))
+    return {"similar": sorted(k for k, v in sim.items() if v >= thr),
+            "scores": {k: round(v, 3) for k, v in sim.items()}}
+
+
+@app.post("/api/clone/sentences/{name}/build")
+async def clone_sentences_build(name: str, body: dict):
+    """Vorlage aus angehakten Sätzen: in zeitlicher Reihenfolge mit kurzer
+    Pause aneinander, Lautheit angeglichen -> NAME.wav/.txt (die Stimme)."""
+    import numpy as np
+    import soundfile as sf
+
+    meta = _sent_meta(name)
+    name = meta["name"]
+    picks = {int(p["idx"]): str(p.get("text") or "").strip() for p in body.get("items") or []}
+    if not picks:
+        raise HTTPException(400, "Keine Sätze angehakt.")
+    if (ref_dir() / f"{name}.wav").exists() and not body.get("overwrite", True):
+        raise HTTPException(409, "Stimme existiert schon.")
+    parts, texts = [], []
+    for it in sorted(meta["items"], key=lambda it: it["start"]):
+        if it["idx"] not in picks:
+            it["chosen"] = False
+            continue
+        it["chosen"] = True
+        if picks[it["idx"]]:
+            it["text"] = picks[it["idx"]]  # im Text korrigiert
+        audio, sr = sf.read(_sent_dir(name) / f"{it['idx']}.wav", dtype="float32")
+        parts += [audio, np.zeros(int(0.25 * sr), np.float32)]
+        texts.append(it["text"])
+    raw = _sent_dir(name) / ".bau.wav"
+    sf.write(raw, np.concatenate(parts[:-1]), 24000)
+    tmp = ref_dir() / f".{name}.wav.tmp"
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-af", "loudnorm=I=-20:TP=-2",
+        "-ac", "1", "-ar", "24000", "-f", "wav", str(tmp))
+    if await proc.wait() != 0 or not tmp.exists():
+        raise HTTPException(500, "Vorlage konnte nicht gebaut werden (ffmpeg).")
+    text = " ".join(texts)
+    (ref_dir() / f"{name}.txt").write_text(text + "\n", encoding="utf-8")
+    os.replace(tmp, ref_dir() / f"{name}.wav")
+    raw.unlink(missing_ok=True)
+    (_sent_dir(name) / "saetze.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    sync_clone_voices()
+    await broadcaster.send({"type": "voices_changed"})
+    seconds = sum(len(p) for p in parts[:-1]) / 24000
+    return {"ok": True, "name": name, "seconds": round(seconds, 1), "sentences": len(texts), "text": text,
+            "language": meta.get("language", "de")}
+
+
 def _cand_dir(name: str) -> Path:
     return ref_dir() / ".kandidaten" / name
 
@@ -1465,7 +1572,7 @@ async def clone_rename(name: str, body: dict):
     if new == old:
         return {"ok": True, "name": new, "voice": config.get("voice")}
     if ((folder / f"{new}.wav").exists() or (folder / "kokoro" / f"{new}.pt").exists()
-            or _cand_dir(new).exists()):
+            or _cand_dir(new).exists() or _sent_dir(new).exists()):
         raise HTTPException(409, f"Den Namen „{new}“ gibt es schon.")
     if clone_job.get("running") and clone_job.get("name") in (old, new):
         raise HTTPException(409, "Diese Stimme wird gerade erstellt.")
@@ -1478,6 +1585,13 @@ async def clone_rename(name: str, body: dict):
         os.replace(folder / "kokoro" / f"{old}.pt", folder / "kokoro" / f"{new}.pt")
     if _cand_dir(old).is_dir():
         os.replace(_cand_dir(old), _cand_dir(new))
+    if _sent_dir(old).is_dir():
+        os.replace(_sent_dir(old), _sent_dir(new))
+        meta_f = _sent_dir(new) / "saetze.json"
+        if meta_f.is_file():
+            meta = json.loads(meta_f.read_text(encoding="utf-8"))
+            meta["name"] = new
+            meta_f.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     sync_clone_voices()
 
     def key(k: str) -> str:
@@ -1539,6 +1653,7 @@ async def clone_delete(name: str):
         (folder / f"{name}{suffix}").unlink(missing_ok=True)
     (folder / "kokoro" / f"{name}.pt").unlink(missing_ok=True)
     shutil.rmtree(_cand_dir(name), ignore_errors=True)
+    shutil.rmtree(_sent_dir(name), ignore_errors=True)
     sync_clone_voices()
     tts.forget_clone(name)
     log.info("Eigene Stimme %s gelöscht", name)

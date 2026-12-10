@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=60">
+<link rel="stylesheet" href="/static/style.css?v=62">
 </head>
 <body>
 <main class="panel">
@@ -318,8 +318,6 @@
       </label>
     </div>
     <p class="hint">Start/Ende gelten für Link und Datei – so lässt sich gezielt die Stelle wählen, an der nur die gewünschte Person spricht.</p>
-    <label class="check"><input type="checkbox" id="clone-single"> Nur eine Person spricht</label>
-    <p class="hint">Ohne Häkchen werden bei Gesprächen die Sprecher erkannt und je Sprecher Vorlagen aus ganzen Sätzen gebaut.</p>
     <label>oder Aufnahme vom Mikrofon</label>
     <div class="actions">
       <button id="clone-rec" type="button" class="btn-secondary">🎙 Aufnahme (12 Sek.)</button>
@@ -337,6 +335,16 @@
       <button id="clone-start" type="button" class="btn-secondary">Stimme erstellen</button>
     </div>
     <div id="clone-result" class="hidden">
+      <div id="clone-sents-box" class="hidden">
+        <h3>Sätze auswählen <span class="muted">(▶ anhören, gute Sätze der gewünschten Person anhaken, Text bei Bedarf korrigieren)</span></h3>
+        <div class="sent-bar">
+          <span id="clone-sents-sum" class="muted">0 Sätze gewählt</span>
+          <button id="clone-sents-similar" type="button" class="btn-secondary" title="Sätze mit ähnlicher Stimme wie die angehakten dazu anhaken (am besten vorher 2–3 sichere anhaken) – danach per ▶ prüfen">≈ Ähnliche markieren</button>
+          <button id="clone-sents-none" type="button" class="btn-secondary">Keine</button>
+          <button id="clone-sents-build" type="button" class="btn-primary" title="Angehakte Sätze in zeitlicher Reihenfolge zur Vorlage zusammenfügen – die Stimme ist danach sofort nutzbar">Vorlage bauen</button>
+        </div>
+        <ul id="clone-sents" class="clone-list sent-list"></ul>
+      </div>
       <div id="clone-cands-box" class="hidden">
         <h3 id="clone-cands-title">Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span></h3>
         <ul id="clone-cands" class="clone-list"></ul>
@@ -380,7 +388,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=82"></script>
+<script src="/static/app.js?v=83"></script>
 <script src="/static/youtube.js?v=12"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

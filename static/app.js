@@ -1113,7 +1113,7 @@ function showCloneStatus(job) {
     el.cloneStart.disabled = false;
     el.cloneStart.textContent = "Stimme erstellen";
     if (job.result && job.result.name === job.name && el.cloneResult.dataset.name !== job.result.name) {
-      el.cloneText.value = job.result.text;
+      el.cloneText.value = job.result.text || "";
       el.cloneResult.dataset.name = job.result.name;
       loadCandidates(job.result.name);
       el.cloneResult.classList.remove("hidden");
@@ -1135,10 +1135,12 @@ function showCloneStatus(job) {
   // einer anderen Stimme bleibt die Ansicht bei der gerade bearbeiteten)
   if (job.result && job.result.name === job.name) {
     const r = job.result;
-    const used = `Stimme „${r.name}“: verwendet ${r.start}–${r.end} s (${r.seconds} s) aus der Aufnahme`;
-    if (!cloneSeen.has(used)) { cloneSeen.add(used); statusSet("clone-used", used); }
+    if (r.mode !== "saetze") {
+      const used = `Stimme „${r.name}“: verwendet ${r.start}–${r.end} s (${r.seconds} s) aus der Aufnahme`;
+      if (!cloneSeen.has(used)) { cloneSeen.add(used); statusSet("clone-used", used); }
+    }
     if (el.cloneResult.dataset.name !== r.name) {
-      el.cloneText.value = r.text;
+      el.cloneText.value = r.text || "";
       el.cloneResult.dataset.name = r.name;
       loadCandidates(r.name);
     }
@@ -1195,7 +1197,6 @@ async function startClone(overwrite = false) {
   if (url) form.append("url", url); else form.append("file", file);
   form.append("start", document.getElementById("clone-tstart").value.trim());
   form.append("end", document.getElementById("clone-tend").value.trim());
-  form.append("single", document.getElementById("clone-single").checked ? "true" : "false");
   el.cloneStart.disabled = true;
   el.cloneResult.classList.add("hidden");
   el.cloneResult.dataset.name = "";
@@ -1370,7 +1371,107 @@ function fmtSec(s) {
   return `${s.toFixed(1).replace(".", ",")} s`;
 }
 
+// ---- Satzliste: Vorlage aus selbst gewählten Sätzen ----------------------
+let sentState = { name: "", items: [] };
+function sentSummary() {
+  const sel = sentState.items.filter((it) => it.sel);
+  const secs = sel.reduce((a, it) => a + it.seconds, 0) + Math.max(0, sel.length - 1) * 0.25;
+  const sum = $("clone-sents-sum");
+  sum.textContent = `${sel.length} Sätze gewählt · ${fmtSec(secs)} (ideal 10–25 s)`;
+  sum.classList.toggle("warn", sel.length > 0 && (secs < 8 || secs > 30));
+  $("clone-sents-build").disabled = !sel.length;
+}
+function renderSentences() {
+  const ul = $("clone-sents");
+  ul.innerHTML = "";
+  for (const it of sentState.items) {
+    const li = document.createElement("li");
+    li.classList.toggle("chosen", !!it.sel);
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!it.sel;
+    cb.title = "Für die Vorlage verwenden";
+    cb.addEventListener("change", () => { it.sel = cb.checked; li.classList.toggle("chosen", cb.checked); sentSummary(); });
+    const play = document.createElement("button");
+    play.type = "button";
+    play.textContent = "▶";
+    play.title = "Anhören";
+    play.addEventListener("click", () => {
+      if (candPlaying === play) { candAudio.pause(); setCandPlaying(null); return; }
+      candAudio.src = `/api/clone/sentences/${encodeURIComponent(sentState.name)}/${it.idx}.wav`;
+      candAudio.play().then(() => setCandPlaying(play)).catch((e) => showError("Abspielen nicht möglich: " + e));
+    });
+    const meta = document.createElement("span");
+    meta.className = "meta sent-meta";
+    const m = Math.floor(it.start / 60), sec = Math.floor(it.start % 60);
+    meta.textContent = `${m}:${String(sec).padStart(2, "0")} · ${fmtSec(it.seconds)}`
+      + (it.score !== undefined ? ` · ≈ ${it.score.toFixed(2).replace(".", ",")}` : "");
+    const txt = document.createElement("input");
+    txt.type = "text";
+    txt.className = "sent-text";
+    txt.value = it.text;
+    txt.title = "Text muss wortgenau zum Gesprochenen passen – hier korrigieren";
+    txt.addEventListener("input", () => { it.text = txt.value; });
+    li.append(cb, play, meta, txt);
+    ul.append(li);
+  }
+  sentSummary();
+}
+async function loadSentences(name) {
+  const data = await fetch(`/api/clone/sentences/${encodeURIComponent(name)}`).then((r) => r.json()).catch(() => null);
+  const items = (data && data.items) || [];
+  $("clone-sents-box").classList.toggle("hidden", !items.length);
+  if (!items.length) return false;
+  sentState = { name, items: items.map((it) => ({ ...it, sel: !!it.chosen })) };
+  $("clone-sents-similar").disabled = !items.some((it) => it.similar_ok);
+  renderSentences();
+  return true;
+}
+$("clone-sents-none").addEventListener("click", () => {
+  for (const it of sentState.items) it.sel = false;
+  renderSentences();
+});
+$("clone-sents-similar").addEventListener("click", async () => {
+  const selected = sentState.items.filter((it) => it.sel).map((it) => it.idx);
+  const res = await fetch(`/api/clone/sentences/${encodeURIComponent(sentState.name)}/similar`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selected }),
+  }).catch(() => null);
+  const d = res ? await res.json().catch(() => ({})) : {};
+  if (!res || !res.ok) { showError(d.detail || "Ähnliche markieren fehlgeschlagen."); return; }
+  hideError();
+  const add = new Set(d.similar || []);
+  let n = 0;
+  for (const it of sentState.items) {
+    if (d.scores && d.scores[it.idx] !== undefined) it.score = d.scores[it.idx];
+    if (add.has(it.idx) && !it.sel) { it.sel = true; n++; }
+  }
+  renderSentences();
+  statusSet("sentsim:" + Date.now(), `${n} ähnliche Sätze dazu angehakt – bitte per ▶ prüfen (≈ = Ähnlichkeit)`);
+});
+$("clone-sents-build").addEventListener("click", async () => {
+  const items = sentState.items.filter((it) => it.sel).map((it) => ({ idx: it.idx, text: it.text }));
+  const btn = $("clone-sents-build");
+  btn.disabled = true;
+  const res = await fetch(`/api/clone/sentences/${encodeURIComponent(sentState.name)}/build`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }),
+  }).catch(() => null);
+  const d = res ? await res.json().catch(() => ({})) : {};
+  btn.disabled = false;
+  if (!res || !res.ok) { showError(d.detail || "Vorlage bauen fehlgeschlagen."); return; }
+  hideError();
+  el.cloneText.value = d.text;
+  statusSet("sentbuild:" + Date.now(), `Stimme „${d.name}“: Vorlage aus ${d.sentences} Sätzen gebaut (${fmtSec(d.seconds)}) – steht jetzt in der Stimmenliste`);
+  refreshStatus();
+  if (typeof loadCloneList === "function") loadCloneList();
+});
+
 async function loadCandidates(name) {
+  if (await loadSentences(name)) {
+    // Satzliste vorhanden: die alten Ausschnitte nicht zusätzlich zeigen
+    el.cloneCandsBox.classList.add("hidden");
+    $("clone-text-which").textContent = "(gebaute Vorlage)";
+    return;
+  }
   const data = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}`)
     .then((r) => r.json()).catch(() => null);
   el.cloneCands.innerHTML = "";
