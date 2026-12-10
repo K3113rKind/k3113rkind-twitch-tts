@@ -343,17 +343,19 @@ async def apply_voice():
     return _status()
 
 
-async def _warm_selected(voice: str, max_wait_s: float = 900) -> None:
+async def _warm_selected(voice: str, max_wait_s: float = 900, local: bool = True) -> None:
+    """local: hier gewählt – entfällt, wenn inzwischen eine andere Stimme
+    gewählt wurde. Sonst (Freunde-Instanz) immer nachholen."""
     waited = 0.0
     while tts.warming or clone_job.get("running"):
         if waited == 0:
             log.info("Gewählte Stimme %s: aufwärmen, sobald %s fertig ist", voice,
                      "das laufende Aufwärmen" if tts.warming else "„Stimme erstellen“")
-        if waited >= max_wait_s or config.get("voice") != voice:
+        if waited >= max_wait_s or (local and config.get("voice") != voice):
             return  # inzwischen andere Stimme gewählt oder zu lange belegt
         await asyncio.sleep(2)
         waited += 2
-    if config.get("voice") == voice:
+    if not local or config.get("voice") == voice:
         await asyncio.to_thread(tts.warmup, voice)
 
 
@@ -531,6 +533,19 @@ async def share_warm(request: Request):
     voices = await asyncio.to_thread(available_voices, config.get("voice_labels"), {k: True for k in shared})
     return {"warm": [{"key": w["key"], "warm": w["warm"], "of": w["of"]}
                      for w in _warm_list(voices) if w["key"] in shared]}
+
+
+@app.post("/api/share/warmup")
+async def share_warmup(request: Request, body: dict):
+    """Freunde-Instanz hat eine freigegebene Stimme gewählt: hier aufwärmen
+    (sofort oder nach dem laufenden Aufwärmen/„Stimme erstellen“)."""
+    _check_share_token(request)
+    voice = str(body.get("voice") or "")
+    if voice not in (config.get("shared_published") or []) or not is_available(voice):
+        raise HTTPException(403, "Diese Stimme ist nicht freigegeben.")
+    if is_qwen(voice) or is_pocket(voice) or is_ext(voice):
+        asyncio.create_task(_warm_selected(voice, local=False))
+    return {"ok": True}
 
 
 @app.get("/api/share/ratings")
