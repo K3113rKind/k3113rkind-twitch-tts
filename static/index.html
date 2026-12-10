@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=68">
+<link rel="stylesheet" href="/static/style.css?v=69">
 </head>
 <body>
 <main class="panel">
@@ -379,7 +379,11 @@
         <ul id="clone-vars" class="clone-list"></ul>
       </details>
     </div>
-    <h3>Vorhandene eigene Stimmen</h3>
+    <div class="clone-list-head">
+      <h3>Vorhandene eigene Stimmen</h3>
+      <button id="clone-import" type="button" class="btn-secondary" title="Export-ZIP einer Stimme (NAME.wav + NAME.txt, optional Kokoro-Paket) übernehmen – auch mehrere auf einmal">⬆ Importieren</button>
+      <input id="clone-import-file" type="file" accept=".zip,application/zip" multiple hidden>
+    </div>
     <ul id="clone-list" class="clone-list"><li class="muted">Keine eigenen Stimmen.</li></ul>
     <p class="hint">Nur Stimmen verwenden, für die du die Erlaubnis hast. Das Erstellen dauert je nach Rechner einige Minuten; beim allerersten Mal kommen einmalig Modell-Downloads (mehrere GB) dazu.</p>
     </div>
@@ -410,7 +414,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=93"></script>
+<script src="/static/app.js?v=94"></script>
 <script src="/static/youtube.js?v=12"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

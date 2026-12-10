@@ -1708,6 +1708,36 @@ function candItem(name, c, chosen, isVar) {
 })();
 
 // ---------------------------------------------------- eigene Stimmen löschen
+// Import: Export-ZIPs (auch mehrere) als eigene Stimmen übernehmen
+$("clone-import").addEventListener("click", () => $("clone-import-file").click());
+$("clone-import-file").addEventListener("change", async () => {
+  const input = $("clone-import-file");
+  const files = [...input.files];
+  input.value = "";
+  for (const f of files) await importVoice(f, "", false);
+  loadCloneList();
+});
+async function importVoice(file, name, overwrite) {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("name", name);
+  form.append("overwrite", overwrite ? "true" : "false");
+  const res = await fetch("/api/clone/import", { method: "POST", body: form }).catch(() => null);
+  const d = res ? await res.json().catch(() => ({})) : {};
+  if (res && res.status === 409 && d.detail === "EXISTS") {
+    const shown = name || file.name.replace(/^stimme-/, "").replace(/\.zip$/i, "");
+    if (window.confirm(`Die Stimme „${shown}“ gibt es schon. Überschreiben?\n(Abbrechen = unter anderem Namen importieren)`)) {
+      return importVoice(file, name, true);
+    }
+    const other = window.prompt("Unter welchem Namen importieren? (a–z, 0–9, - und _)", `${shown}-2`);
+    if (!other) return;
+    return importVoice(file, other.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ""), false);
+  }
+  if (!res || !res.ok) { showError(`Import „${file.name}“: ${d.detail || "fehlgeschlagen"}`); return; }
+  hideError();
+  statusSet("import:" + d.name, `Stimme „${d.name}“ importiert${d.kokoro ? " (mit Kokoro-Paket)" : ""}${d.note ? " – " + d.note : ""}`);
+}
+
 async function loadCloneList() {
   const list = await fetch("/api/clone/voices").then((r) => r.json()).catch(() => null);
   if (!list) return;

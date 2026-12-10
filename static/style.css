@@ -632,3 +632,7 @@ details.fold-step > summary { cursor: pointer; font-weight: 600; padding: 0.3rem
 .var-actions { align-items: center; flex-wrap: wrap; }
 .var-lang button { padding: 0.35rem 0.8rem; }
 #clone-vars li .var-temp-tag { font-weight: 600; color: var(--fg, inherit); }
+
+.clone-list-head { display: flex; align-items: center; gap: 0.6rem; justify-content: space-between; margin-top: 1rem; }
+.clone-list-head h3 { margin: 0; }
+.clone-list-head button { flex: none; width: auto; }

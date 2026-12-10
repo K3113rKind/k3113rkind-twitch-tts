@@ -1750,6 +1750,94 @@ async def clone_export(name: str):
                     headers={**NO_CACHE, "Content-Disposition": f'attachment; filename="stimme-{name}.zip"'})
 
 
+IMPORT_MAX_BYTES = 80 * 1024 * 1024  # ZIP und je enthaltene Datei
+
+
+@app.post("/api/clone/import")
+async def clone_import(file: UploadFile = File(...), name: str = Form(""),
+                       overwrite: bool = Form(False)):
+    """Eigene Stimme aus einem Export-ZIP (NAME.wav + NAME.txt, optional
+    kokoro/NAME.pt) übernehmen. Nur genau diese Dateien werden gelesen und
+    selbst geschrieben (kein Entpacken von Pfaden aus dem ZIP). Die Aufnahme
+    wird auf 24 kHz mono gebracht; ein Kokoro-Paket nur, wenn es sich als
+    reine Tensor-Datei laden lässt (keine fremden Python-Objekte)."""
+    import io
+    import tempfile
+    import zipfile
+
+    data = await file.read(IMPORT_MAX_BYTES + 1)
+    if len(data) > IMPORT_MAX_BYTES:
+        raise HTTPException(413, "ZIP ist zu groß (max. 80 MB).")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise HTTPException(400, "Keine gültige ZIP-Datei – bitte ein Export-ZIP einer Stimme wählen.")
+    members = {i.filename: i for i in zf.infolist() if not i.is_dir()}
+    wavs = [n for n in members if "/" not in n and n.lower().endswith(".wav")]
+    if len(wavs) != 1:
+        raise HTTPException(400, "Im ZIP muss genau eine Aufnahme NAME.wav liegen (wie beim Export).")
+    src = wavs[0][:-4]
+    txt_name = f"{src}.txt"
+    if txt_name not in members:
+        raise HTTPException(400, f"{txt_name} fehlt im ZIP – Qwen braucht den Text zur Aufnahme.")
+    for n in (wavs[0], txt_name, f"kokoro/{src}.pt"):
+        if n in members and members[n].file_size > IMPORT_MAX_BYTES:
+            raise HTTPException(413, f"{n} ist zu groß.")
+    new = (name or src).strip().lower()
+    if not CLONE_NAME.match(new):
+        raise HTTPException(400, f"„{new}“ ist kein gültiger Name (a–z, 0–9, - und _, max. 40 Zeichen).")
+    folder = ref_dir()
+    if (folder / f"{new}.wav").exists() and not overwrite:
+        raise HTTPException(409, "EXISTS")
+    if clone_job.get("running") and clone_job.get("name") == new:
+        raise HTTPException(409, "Diese Stimme wird gerade bearbeitet.")
+    text = zf.read(txt_name).decode("utf-8", errors="replace").strip()
+    if not text:
+        raise HTTPException(400, f"{txt_name} ist leer.")
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmpd:
+        raw = Path(tmpd) / "in.wav"
+        raw.write_bytes(zf.read(wavs[0]))
+        out = Path(tmpd) / "out.wav"
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-ac", "1", "-ar", "24000",
+            "-c:a", "pcm_s16le", "-f", "wav", str(out))
+        if await proc.wait() != 0 or not out.is_file():
+            raise HTTPException(400, "Die Aufnahme im ZIP lässt sich nicht lesen.")
+        pt_bytes, pt_note = None, ""
+        if f"kokoro/{src}.pt" in members:
+            pt_bytes = zf.read(f"kokoro/{src}.pt")
+
+            def _check_pt(b: bytes) -> bool:
+                import torch
+
+                try:
+                    torch.load(io.BytesIO(b), map_location="cpu", weights_only=True)
+                    return True
+                except Exception:
+                    return False
+
+            if not await asyncio.to_thread(_check_pt, pt_bytes):
+                pt_bytes, pt_note = None, " (Kokoro-Paket übersprungen: keine reine Tensor-Datei)"
+        if overwrite:  # Satzliste/Varianten gehörten zur alten Aufnahme
+            shutil.rmtree(_cand_dir(new), ignore_errors=True)
+            shutil.rmtree(_sent_dir(new), ignore_errors=True)
+        tmp = folder / f".{new}.wav.tmp"
+        shutil.copyfile(out, tmp)
+        (folder / f"{new}.txt").write_text(text + "\n", encoding="utf-8")
+        os.replace(tmp, folder / f"{new}.wav")
+        if pt_bytes is not None:
+            (folder / "kokoro").mkdir(exist_ok=True)
+            tmp_pt = folder / "kokoro" / f".{new}.pt.tmp"
+            tmp_pt.write_bytes(pt_bytes)
+            os.replace(tmp_pt, folder / "kokoro" / f"{new}.pt")
+    tts.forget_clone(new)
+    sync_clone_voices()
+    await broadcaster.send({"type": "voices_changed"})
+    log.info("Stimme %s importiert (aus %s)%s", new, file.filename, pt_note)
+    return {"ok": True, "name": new, "kokoro": pt_bytes is not None, "note": pt_note.strip(" ()")}
+
+
 @app.post("/api/clone/voices/{name}/rename")
 async def clone_rename(name: str, body: dict):
     """Eigene Stimme richtig umbenennen: Referenz (wav/txt), Kokoro-Paket,
