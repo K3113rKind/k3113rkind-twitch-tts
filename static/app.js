@@ -445,11 +445,11 @@ function setPaused(p) {
 let outputLang = "de";
 function showLang(lang) {
   outputLang = lang;
-  for (const b of document.querySelectorAll(".lang-switch button")) {
+  for (const b of document.querySelectorAll("#out-lang button")) {
     b.classList.toggle("on", b.dataset.lang === lang);
   }
 }
-for (const b of document.querySelectorAll(".lang-switch button")) {
+for (const b of document.querySelectorAll("#out-lang button")) {
   b.addEventListener("click", async () => {
     showLang(b.dataset.lang);
     updateStdButton();
