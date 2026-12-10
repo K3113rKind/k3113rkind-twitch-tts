@@ -1055,7 +1055,7 @@ clone_job: dict = {"running": False, "name": None, "log": deque(maxlen=40),
 
 
 async def _run_clone(source: str, name: str, seconds: float, root: str, direct: bool = False,
-                     start: float | None = None, end: float | None = None) -> None:
+                     start: float | None = None, end: float | None = None, single: bool = False) -> None:
     """Pipeline als eigener Prozess (app/voice_clone.py); Ausgabe -> Job-Log.
     root: temporärer Ordner (Upload + Arbeitsdateien), wird danach gelöscht."""
     work = str(Path(root) / "arbeit")
@@ -1065,6 +1065,7 @@ async def _run_clone(source: str, name: str, seconds: float, root: str, direct: 
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-m", "app.voice_clone", "--quelle", source, "--name", name,
             "--sekunden", str(seconds), "--arbeit", work, *(["--direkt"] if direct else []),
+            *(["--ein-sprecher"] if single else []),
             *(["--start", str(start)] if start is not None else []),
             *(["--ende", str(end)] if end is not None else []),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=env,
@@ -1203,6 +1204,7 @@ async def clone_start(
     url: str = Form(""),
     overwrite: bool = Form(False),
     direct: bool = Form(False),
+    single: bool = Form(False),
     start: str = Form(""),
     end: str = Form(""),
     file: UploadFile | None = File(None),
@@ -1241,7 +1243,8 @@ async def clone_start(
     clone_job.update(running=True, name=name, result=None, error=None, last_line=None)
     clone_job["log"].clear()
     clone_job["log"].append("Gestartet …")
-    asyncio.create_task(_run_clone(source, name, seconds, work, direct and bool(has_file), t_start, t_end))
+    asyncio.create_task(_run_clone(source, name, seconds, work, direct and bool(has_file), t_start, t_end,
+                                   single))
     return _clone_status()
 
 
@@ -1312,7 +1315,9 @@ async def clone_candidates(name: str):
             continue
         txt = wav.with_suffix(".txt")
         seconds = max(0.0, (wav.stat().st_size - 44) / (24000 * 2))  # 24 kHz, 16 Bit mono
+        spk = wav.with_suffix(".spk")
         out.append({"idx": int(wav.stem), "seconds": round(seconds, 1),
+                    "speaker": spk.read_text(encoding="utf-8").strip() if spk.exists() else "",
                     "text": txt.read_text(encoding="utf-8").strip() if txt.exists() else "",
                     "german": wav.with_suffix(".de").exists()})
     return {"name": name, "chosen": chosen, "candidates": out}

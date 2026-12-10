@@ -378,6 +378,81 @@ def cut_candidates(vocals: Path, words, windows, name: str, env: Envelope | None
     return {"name": name, **cands[0], "candidates": cands, "chosen": 1}
 
 
+# --------------------------------------- 4b. Gespräche: mehrere Sprecher
+def speaker_candidates(vocals: Path, words, name: str, ideal: float, work: Path,
+                       env: Envelope | None) -> dict | None:
+    """Mehrere Sprecher erkannt? Dann je Sprecher bis zu 2 Vorlagen aus ganzen
+    Sätzen (aneinandergereiht) – sonst None (normaler Ablauf)."""
+    import numpy as np
+    import soundfile as sf
+
+    from . import sprecher
+
+    step("Sprecher unterscheiden …")
+    v24 = work / "stimme24.wav"
+    to_wav(vocals, v24, 24000, 1)
+    audio, _ = sf.read(v24, dtype="float32")
+    try:
+        enc = sprecher.SpeakerEncoder(QWEN_BASE_MODELS["0.6b"])
+        speakers = sprecher.diarize(audio, words, enc)
+    except Exception as exc:  # Unterscheidung ist ein Zusatz – nie den Ablauf abbrechen
+        step(f"Sprecher-Unterscheidung nicht möglich ({str(exc)[:80]}) – nehme die Aufnahme als Ganzes")
+        return None
+    total = sum(s.seconds for s in speakers) or 1.0
+    # nur echte Gespräche: jeder angebotene Sprecher mit spürbarem Anteil
+    speakers = [s for s in speakers if s.seconds / total >= 0.12]
+    if len(speakers) < 2:
+        step("Ein Sprecher erkannt")
+        return None
+    step("Sprecher erkannt: " + ", ".join(f"{s.label} ({_hms(s.seconds)}, {len(s.utts)} Sätze)"
+                                           for s in speakers))
+    folder = candidates_dir(name)
+    if folder.is_dir():
+        shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    cands, n = [], 0
+    for spk in speakers:
+        for utts in sprecher.pick_sets(spk, ideal):
+            n += 1
+            parts, texts = [], []
+            for u in utts:
+                a = env.start_of(words, u.i) if env else None
+                b = env.end_of(words, u.j) if env else None
+                a = max(0.0, (a - 0.06) if a is not None else u.start - 0.05)
+                b = min(len(audio) / 24000, (b + 0.08) if b is not None else u.end + 0.1)
+                piece = audio[int(a * 24000):int(b * 24000)].copy()
+                ramp = min(len(piece) // 4, int(0.03 * 24000))
+                if ramp > 1:
+                    piece[:ramp] *= np.linspace(0, 1, ramp)
+                    piece[-ramp:] *= np.linspace(1, 0, ramp)
+                parts += [piece, np.zeros(int(sprecher.GAP_S * 24000), np.float32)]
+                texts.append(u.text)
+            raw = work / f"spk{n}.wav"
+            sf.write(raw, np.concatenate(parts[:-1]), 24000)
+            dst = folder / str(n)
+            tmp = folder / f".{n}.wav.tmp"
+            run("ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-af", "loudnorm=I=-20:TP=-2",
+                "-ac", "1", "-ar", "24000", "-f", "wav", str(tmp))
+            text = " ".join(texts)
+            dst.with_suffix(".txt").write_text(text + "\n", encoding="utf-8")
+            label = f"Sprecher {spk.label} · {_hms(spk.seconds)} gesamt"
+            dst.with_suffix(".spk").write_text(label + "\n", encoding="utf-8")
+            os.replace(tmp, dst.with_suffix(".wav"))
+            secs = sum(len(p) for p in parts[:-1]) / 24000
+            cands.append({"idx": n, "start": round(utts[0].start, 1), "end": round(utts[-1].end, 1),
+                          "seconds": round(secs, 1), "text": text, "speaker": label})
+    if not cands:
+        return None
+    best = folder / "1"
+    tmp = ref_dir() / f".{name}.wav.tmp"
+    shutil.copyfile(best.with_suffix(".wav"), tmp)
+    shutil.copyfile(best.with_suffix(".txt"), ref_dir() / f"{name}.txt")
+    os.replace(tmp, ref_dir() / f"{name}.wav")
+    (folder / "gewaehlt").write_text("1\n", encoding="utf-8")
+    step("Je Sprecher Vorlagen aus ganzen Sätzen gebaut – unten den richtigen Sprecher wählen (▶ anhören)")
+    return {"name": name, **cands[0], "candidates": cands, "chosen": 1}
+
+
 # ---------------------------------------------------- 6. Base-Modelle
 def ensure_models() -> None:
     from huggingface_hub import snapshot_download
@@ -397,6 +472,8 @@ def main() -> None:
     ap.add_argument("--arbeit", required=True)
     ap.add_argument("--start", type=float, default=None, help="Ausschnitt ab Sekunde")
     ap.add_argument("--ende", type=float, default=None, help="Ausschnitt bis Sekunde")
+    ap.add_argument("--ein-sprecher", dest="ein_sprecher", action="store_true",
+                    help="keine Sprecher-Unterscheidung (Aufnahme als Ganzes)")
     ap.add_argument("--direkt", action="store_true",
                     help="eigene Mikrofonaufnahme: keine Musik drin, nicht trennen/enthallen")
     args = ap.parse_args()
@@ -421,8 +498,17 @@ def main() -> None:
         heard = " ".join(w.word for w in words)
         step(f"Erkannt ({len(words)} Wörter, {words[-1].end - words[0].start:.1f} s): "
              f"{heard[:160]}{'…' if len(heard) > 160 else ''}")
-        step("Beste Abschnitte wählen …")
         env = Envelope.from_file(vocals)
+        result = None
+        if not args.direkt and not args.ein_sprecher:
+            ensure_models()  # der Sprecher-Encoder steckt im Qwen-Base-Modell
+            result = speaker_candidates(vocals, words, args.name, args.sekunden, work, env)
+        if result is not None:
+            result["language"] = transcribe.language
+            ensure_models()
+            print("ERGEBNIS " + json.dumps(result, ensure_ascii=False), flush=True)
+            return
+        step("Beste Abschnitte wählen …")
         windows = pick_windows(words, args.sekunden, env=env)
         clean = sum(1 for i, j in windows if env.start_of(words, i) is not None
                     and env.end_of(words, j) is not None)

@@ -1116,6 +1116,7 @@ async function startClone(overwrite = false) {
   if (url) form.append("url", url); else form.append("file", file);
   form.append("start", document.getElementById("clone-tstart").value.trim());
   form.append("end", document.getElementById("clone-tend").value.trim());
+  form.append("single", document.getElementById("clone-single").checked ? "true" : "false");
   el.cloneStart.disabled = true;
   el.cloneResult.classList.add("hidden");
   el.cloneResult.dataset.name = "";
@@ -1298,7 +1299,9 @@ async function loadCandidates(name) {
   const list = (data && data.candidates) || [];
   // auch bei nur einem Ausschnitt zeigen: zum Anhören (Text und Störgeräusche prüfen)
   el.cloneCandsBox.classList.toggle("hidden", list.length < 1);
-  $("clone-cands-title").innerHTML = list.length > 1
+  $("clone-cands-title").innerHTML = list.some((c) => c.speaker)
+    ? 'Sprecher wählen <span class="muted">(mehrere Personen erkannt – ▶ anhören und den richtigen nehmen; je Sprecher bis zu 2 Vorlagen)</span>'
+    : list.length > 1
     ? 'Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span>'
     : 'Vorlage anhören <span class="muted">(▶ – passt der Text, sind Störgeräusche weg?)</span>';
   for (const c of list) {
@@ -1316,7 +1319,7 @@ async function loadCandidates(name) {
     });
     const meta = document.createElement("span");
     meta.className = "meta";
-    meta.textContent = `${c.idx || "Vorlage"}${c.german ? " · DE" : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
+    meta.textContent = `${c.idx || "Vorlage"}${c.speaker ? " · " + c.speaker : ""}${c.german ? " · DE" : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
     if (data.chosen === c.idx) {
       li.classList.add("chosen");
       // Textfeld gehört immer zum gewählten Ausschnitt
