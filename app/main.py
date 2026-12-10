@@ -1207,7 +1207,7 @@ def _germanize_texts(count: int, lang: str = "de") -> list[str]:
 LANG_WORD = {"de": ("deutsche", "DE"), "en": ("englische", "EN")}
 
 
-async def _clone_germanize(name: str, lang: str = "de") -> int:
+async def _clone_germanize(name: str, lang: str = "de", temperature: float | None = None) -> int:
     """Zweistufig eindeutschen: Mit der (z. B. englischen) Vorlage deutsche
     Sätze sprechen lassen und als weitere Ausschnitte speichern. Der beste
     davon wird – per Ohr ausgewählt – zur neuen, deutschen Vorlage: gleiche
@@ -1227,17 +1227,20 @@ async def _clone_germanize(name: str, lang: str = "de") -> int:
     folder.mkdir(parents=True, exist_ok=True)
     texts = _germanize_texts(GERMANIZE_COUNT, lang)
     first = max([int(p.stem) for p in folder.glob("*.wav") if p.stem.isdigit()] or [0]) + 1
-    temperature = config.get("qwen_temperature")
+    if temperature is None:
+        temperature = config.get("qwen_temperature")
     word, tag = LANG_WORD[lang]
     clone_job["log"].append(f"Erzeuge {len(texts)} {word} Varianten zur Auswahl mit {VOICES[voice]['label']} "
-                            "– danach die beste als Vorlage übernehmen …")
+                            f"(Temperatur {temperature:.2f})".replace(".", ",")
+                            + " – danach die beste als Vorlage übernehmen …")
     base = time.monotonic() + 3600  # Chat/Testtexte gehen vor
     done = 0
 
     async def one(k: int, text: str) -> None:
         nonlocal done
         r = await asyncio.to_thread(with_priority, (base, k), tts_module.with_lang, lang,
-                                    tts.synthesize, text, voice, 1.0, temperature, None)
+                                    tts.synthesize, text, voice, 1.0, temperature, None,
+                                    cache=False)
         samples = klang.normalize_loudness(r.samples, r.sample_rate)
         idx = first + k
         sf.write(folder / f".{idx}.wav.tmp", samples, r.sample_rate, subtype="PCM_16", format="WAV")
@@ -1254,16 +1257,19 @@ async def _clone_germanize(name: str, lang: str = "de") -> int:
 
 
 @app.post("/api/clone/candidates/{name}/englisch")
-async def clone_englishize(name: str):
+async def clone_englishize(name: str, temperature: float | None = None):
     """Englische Vorlagen erzeugen – gezielt englisch sprechend (z. B. eine
     deutsche Stimme mit deutschem Akzent auf Englisch)."""
-    return await clone_germanize(name, "en")
+    return await clone_germanize(name, "en", temperature)
 
 
 @app.post("/api/clone/candidates/{name}/deutsch")
-async def clone_germanize(name: str, lang: str = "de"):
+async def clone_germanize(name: str, lang: str = "de", temperature: float | None = None):
     """Deutsche Vorlagen für eine eigene Stimme erzeugen (nur bei gestopptem
     Chat – rechnet mit Qwen 1.7B und würde die Ausgabe sonst ausbremsen)."""
+    # nur für diese Varianten (Chat-Einstellung bleibt): höher = mehr Textur
+    # (Rauheit, Hauchen), aber auch mehr Ausreißer
+    temp = None if temperature is None else min(1.5, max(0.3, float(temperature)))
     name = name.strip().lower()
     if not CLONE_NAME.match(name) or not (ref_dir() / f"{name}.wav").exists():
         raise HTTPException(404, "Diese eigene Stimme gibt es nicht.")
@@ -1274,7 +1280,7 @@ async def clone_germanize(name: str, lang: str = "de"):
 
     async def run() -> None:
         try:
-            await _clone_germanize(name, lang)
+            await _clone_germanize(name, lang, temp)
         except Exception as exc:
             log.exception("Vorlagen (%s) für %s fehlgeschlagen", lang, name)
             clone_job["error"] = str(exc)

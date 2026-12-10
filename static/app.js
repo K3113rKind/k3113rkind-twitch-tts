@@ -1171,7 +1171,9 @@ async function makeLangTemplates(lang, btn) {
   const name = el.cloneResult.dataset.name;
   if (!name) return;
   btn.disabled = true;
-  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${lang === "en" ? "englisch" : "deutsch"}`,
+  const t = parseFloat($("clone-var-temp").value);
+  const q = Number.isFinite(t) ? `?temperature=${t}` : "";
+  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${lang === "en" ? "englisch" : "deutsch"}${q}`,
     { method: "POST" }).catch(() => null);
   if (!res || !res.ok) {
     const b = res ? await res.json().catch(() => ({})) : {};
