@@ -1491,6 +1491,16 @@ async def clone_candidates(name: str):
     return {"name": name, "chosen": chosen, "candidates": out}
 
 
+@app.get("/api/clone/template/{name}.wav")
+async def clone_template_audio(name: str):
+    """Die aktuelle Vorlage der Stimme (z. B. frisch aus der Satzliste gebaut)."""
+    name = name.strip().lower()
+    wav = ref_dir() / f"{name}.wav"
+    if not CLONE_NAME.match(name) or not wav.is_file():
+        raise HTTPException(404, "Noch keine Vorlage – erst „Vorlage bauen“.")
+    return FileResponse(wav, media_type="audio/wav", headers=NO_CACHE)
+
+
 @app.get("/api/clone/candidates/{name}/{idx}.wav")
 async def clone_candidate_audio(name: str, idx: int):
     name = name.strip().lower()

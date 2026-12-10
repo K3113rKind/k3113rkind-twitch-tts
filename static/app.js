@@ -1367,9 +1367,9 @@ let candPlaying = null;
 candAudio.addEventListener("ended", () => setCandPlaying(null));
 
 function setCandPlaying(btn) {
-  if (candPlaying && candPlaying !== btn) candPlaying.textContent = "▶";
+  if (candPlaying && candPlaying !== btn) candPlaying.textContent = candPlaying.dataset.idle || "▶";
   candPlaying = btn;
-  if (btn) btn.textContent = "■";
+  if (btn) btn.textContent = btn.dataset.idle ? "■ Stopp" : "■";
 }
 
 function fmtSec(s) {
@@ -1470,6 +1470,17 @@ $("clone-sents-build").addEventListener("click", async () => {
   statusSet("sentbuild:" + Date.now(), `Stimme „${d.name}“: Vorlage aus ${d.sentences} Sätzen gebaut (${fmtSec(d.seconds)}) – steht jetzt in der Stimmenliste`);
   refreshStatus();
   if (typeof loadCloneList === "function") loadCloneList();
+});
+
+// Aktuelle Vorlage anhören – vor dem Erzeugen von DE/EN-Vorlagen prüfen
+$("clone-tpl-play").addEventListener("click", () => {
+  const btn = $("clone-tpl-play");
+  const name = el.cloneResult.dataset.name;
+  if (!name) return;
+  if (candPlaying === btn) { candAudio.pause(); setCandPlaying(null); return; }
+  candAudio.src = `/api/clone/template/${encodeURIComponent(name)}.wav?t=${Date.now()}`;
+  candAudio.play().then(() => setCandPlaying(btn))
+    .catch(() => showError("Noch keine Vorlage – erst Sätze anhaken und „Vorlage bauen“."));
 });
 
 async function loadCandidates(name) {
