@@ -1400,9 +1400,10 @@ async def clone_sentences(name: str):
 
 @app.post("/api/clone/sentences/{name}/{idx}/trim")
 async def clone_sentence_trim(name: str, idx: int, body: dict):
-    """Satz vorn/hinten kürzen (Reste anderer Sprecher entfernen) oder auf
-    das Original zurücksetzen. body: {"side": "start"|"end", "seconds": 0.1}
-    oder {"reset": true}. Das Original bleibt als IDX.orig.wav liegen."""
+    """Satzgrenzen vorn/hinten verschieben: body {"side": "start"|"end",
+    "amount": +0.1 (länger) | -0.1 (kürzer)} oder {"reset": true}.
+    Neu geschnitten wird aus der aufgehobenen Stimmspur (stimme.wav); ältere
+    Satzlisten ohne sie können nur kürzen."""
     import numpy as np
     import soundfile as sf
 
@@ -1412,41 +1413,69 @@ async def clone_sentence_trim(name: str, idx: int, body: dict):
     wav = folder / f"{int(idx)}.wav"
     if it is None or not wav.is_file():
         raise HTTPException(404, "Satz nicht gefunden.")
+    src = folder / "stimme.wav"
     orig = folder / f"{int(idx)}.orig.wav"
+    it.setdefault("orig", [it["start"], it["end"]])
+
+    def ramp_edges(x, sr):
+        r = min(len(x) // 4, int(0.015 * sr))
+        if r > 1:
+            x[:r] *= np.linspace(0, 1, r, dtype=np.float32)
+            x[-r:] *= np.linspace(1, 0, r, dtype=np.float32)
+        return x
+
     if body.get("reset"):
-        if orig.is_file():
-            os.replace(orig, wav)
-        it["trim"] = [0.0, 0.0]
+        start, end = it["orig"]
     else:
         side = body.get("side")
         if side not in ("start", "end"):
             raise HTTPException(400, "side muss start oder end sein.")
-        cut = min(1.0, max(0.01, float(body.get("seconds", 0.1))))
-        audio, sr = sf.read(wav, dtype="float32")
-        n = int(round(cut * sr))
-        if len(audio) - n < int(0.5 * sr):
+        amount = max(-1.0, min(1.0, float(body.get("amount", -0.1))))
+        start, end = it["start"], it["end"]
+        if side == "start":
+            start -= amount
+        else:
+            end += amount
+    if src.is_file():
+        info = sf.info(src)
+        total = info.frames / info.samplerate
+        start = round(max(0.0, start), 2)
+        end = round(min(total, end), 2)
+        if end - start < 0.5:
             raise HTTPException(400, "Kürzer geht nicht – der Satz wäre unter 0,5 s.")
-        if not orig.is_file():
-            shutil.copyfile(wav, orig)
-        audio = audio[n:] if side == "start" else audio[:-n]
-        ramp = min(len(audio) // 4, int(0.01 * sr))  # kein Knacken an der neuen Kante
-        if ramp > 1:
-            if side == "start":
-                audio[:ramp] *= np.linspace(0, 1, ramp, dtype=np.float32)
-            else:
-                audio[-ramp:] *= np.linspace(1, 0, ramp, dtype=np.float32)
+        a, b = int(start * info.samplerate), int(end * info.samplerate)
+        audio, sr = sf.read(src, dtype="float32", start=a, stop=b)
+        audio = ramp_edges(audio, sr)
+    else:  # alte Satzliste: nur kürzen, aus dem Satz selbst
+        if body.get("reset"):
+            if orig.is_file():
+                os.replace(orig, wav)
+            audio = None
+        else:
+            if start < it["start"] or end > it["end"]:
+                raise HTTPException(400, "Verlängern geht erst bei neu erstellten Satzlisten "
+                                         "(diese ist älter) – „Stimme erstellen“ nochmal laufen lassen.")
+            cur, sr = sf.read(wav, dtype="float32")
+            n_a = int(round((start - it["start"]) * sr))
+            n_b = len(cur) - int(round((it["end"] - end) * sr))
+            if n_b - n_a < int(0.5 * sr):
+                raise HTTPException(400, "Kürzer geht nicht – der Satz wäre unter 0,5 s.")
+            if not orig.is_file():
+                shutil.copyfile(wav, orig)
+            audio = ramp_edges(cur[n_a:n_b].copy(), sr)
+    if audio is not None:
         tmp = folder / f".{int(idx)}.wav.tmp"
         sf.write(tmp, audio, sr, format="WAV")
         os.replace(tmp, wav)
-        trim = list(it.get("trim") or [0.0, 0.0])
-        trim[0 if side == "start" else 1] = round(trim[0 if side == "start" else 1] + cut, 2)
-        it["trim"] = trim
+    it["start"], it["end"] = round(start, 2), round(end, 2)
     info = sf.info(wav)
     it["seconds"] = round(info.frames / info.samplerate, 1)
+    o = it["orig"]
+    it["trim"] = [round(o[0] - it["start"], 2), round(it["end"] - o[1], 2)]  # + = länger
     tmpj = folder / ".saetze.json.tmp"
     tmpj.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     os.replace(tmpj, folder / "saetze.json")
-    return {"idx": int(idx), "seconds": it["seconds"], "trim": it["trim"]}
+    return {"idx": int(idx), "seconds": it["seconds"], "trim": it["trim"], "start": it["start"]}
 
 
 @app.get("/api/clone/sentences/{name}/{idx}.wav")

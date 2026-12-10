@@ -615,3 +615,6 @@ a.btn-secondary.hidden { display: none; }
 .file-pick { display: flex; gap: 0.6rem; align-items: flex-end; flex-wrap: wrap; }
 .file-pick .file-row { flex: 1; min-width: 14rem; margin-bottom: 0; }
 .file-pick #clone-file-clear { flex: none; }
+
+.sent-list .sent-edge { flex: none; display: inline-flex; align-items: center; gap: 0.15rem; font-size: 0.75rem; color: var(--muted); }
+.sent-list .sent-edge button.sent-trim { padding: 0.2rem 0.5rem; min-width: 1.8rem; }

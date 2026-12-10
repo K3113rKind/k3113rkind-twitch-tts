@@ -495,7 +495,7 @@ def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelop
         a = max(0.0, (a - 0.06) if a is not None else u.start - 0.05)
         # Ende: etwas Ausklang, aber nie ins nächste Wort hinein
         nxt = words[u.j + 1].start - 0.02 if u.j + 1 < len(words) else len(audio) / 24000
-        b = (b + 0.12) if b is not None else u.end + 0.15
+        b = (b + 0.2) if b is not None else u.end + 0.25  # leise Auslaute (s, f, ch) nicht kappen
         b = min(len(audio) / 24000, max(min(b, nxt), u.end))
         piece = audio[int(a * 24000):int(b * 24000)].copy()
         ramp = min(len(piece) // 4, int(0.02 * 24000))
@@ -512,6 +512,8 @@ def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelop
         items.append({"idx": n, "start": round(a, 2), "end": round(b, 2),
                       "seconds": round(len(piece) / 24000, 1), "text": u.text, "emb": emb,
                       "sung": sung_share(words[u.i:u.j + 1]), "chosen": False})
+    # ganze Stimmspur aufheben: Sätze lassen sich später vorn/hinten verlängern
+    sf.write(folder / "stimme.wav", audio, 24000, subtype="PCM_16")
     meta = {"name": name, "language": transcribe.language, "singing": singing, "items": items}
     (folder / "saetze.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     step(f"{len(items)} Sätze zur Auswahl" + (f" ({dropped} weitere weggelassen)" if dropped else "")

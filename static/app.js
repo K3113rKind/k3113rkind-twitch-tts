@@ -1446,20 +1446,34 @@ function renderSentences() {
         hideError();
         it.seconds = d.seconds;
         it.trim = d.trim;
+        if (d.start !== undefined) it.start = d.start;
         updMeta();
         playIt();
       });
       return b;
     };
-    const cutStart = trimBtn("✂ vorn", "Vorn 0,1 s wegschneiden und anhören", { side: "start", seconds: 0.1 });
-    const cutEnd = trimBtn("hinten ✂", "Hinten 0,1 s wegschneiden und anhören", { side: "end", seconds: 0.1 });
-    const undo = trimBtn("↺", "Schnitte zurücknehmen (Original) und anhören", { reset: true });
+    // vorn/hinten: − kürzer, + länger (je 0,1 s), danach sofort anhören
+    const edge = (label, side) => {
+      const g = document.createElement("span");
+      g.className = "sent-edge";
+      g.title = `${label}: − kürzt, + verlängert um 0,1 s`;
+      const l = document.createElement("span");
+      l.textContent = label;
+      g.append(l, trimBtn("−", `${label} 0,1 s kürzer`, { side, amount: -0.1 }),
+        trimBtn("+", `${label} 0,1 s länger`, { side, amount: 0.1 }));
+      return g;
+    };
+    const edgeStart = edge("vorn", "start");
+    const edgeEnd = edge("hinten", "end");
+    const undo = trimBtn("↺", "Ursprüngliche Grenzen wiederherstellen und anhören", { reset: true });
     const meta = document.createElement("span");
     meta.className = "meta sent-meta";
-    const m = Math.floor(it.start / 60), sec = Math.floor(it.start % 60);
     const updMeta = () => {
+      const m = Math.floor(it.start / 60), sec = Math.floor(it.start % 60);
       const t = it.trim || [0, 0];
-      const cutTxt = t[0] || t[1] ? ` · ✂ ${t[0] ? "−" + fmtSec(t[0]) + " vorn" : ""}${t[0] && t[1] ? ", " : ""}${t[1] ? "−" + fmtSec(t[1]) + " hinten" : ""}` : "";
+      const sgn = (v) => (v > 0 ? "+" : "−") + fmtSec(Math.abs(v));
+      const parts = [t[0] ? `vorn ${sgn(t[0])}` : "", t[1] ? `hinten ${sgn(t[1])}` : ""].filter(Boolean);
+      const cutTxt = parts.length ? ` · ✂ ${parts.join(", ")}` : "";
       meta.textContent = `${m}:${String(sec).padStart(2, "0")} · ${fmtSec(it.seconds)}`
         + (it.score !== undefined ? ` · ≈ ${it.score.toFixed(2).replace(".", ",")}` : "")
         + ((it.sung || 0) >= 0.5 ? " · ♪" : "") + cutTxt;
@@ -1473,7 +1487,7 @@ function renderSentences() {
     txt.value = it.text;
     txt.title = "Text muss wortgenau zum Gesprochenen passen – hier korrigieren";
     txt.addEventListener("input", () => { it.text = txt.value; });
-    li.append(cb, play, cutStart, cutEnd, undo, meta, txt);
+    li.append(cb, play, edgeStart, edgeEnd, undo, meta, txt);
     updMeta();
     ul.append(li);
   }
