@@ -51,18 +51,62 @@ class Speaker:
         return sum(u.dur for u in self.utts)
 
 
-def utterances(words, pause: float = 0.4) -> list[Utt]:
+def utterances(words, pause: float = 0.4, sentence_gap: float = 0.15) -> list[Utt]:
     """Wörter zu Äußerungen: Trennung an Pausen ab `pause` s, an Satzenden
-    schon ab 0,15 s (Sprecherwechsel in Gesprächen sind oft fast nahtlos)."""
+    schon ab `sentence_gap` s (Sprecherwechsel in Gesprächen sind oft fast
+    nahtlos; 0 = an jedem Satzende trennen)."""
     out, i = [], 0
     for k in range(len(words)):
         last = k == len(words) - 1
         gap = None if last else words[k + 1].start - words[k].end
         sentence_end = words[k].word.endswith((".", "!", "?", "…"))
-        if last or gap >= pause or (sentence_end and gap >= 0.15):
+        if last or gap >= pause or (sentence_end and gap >= sentence_gap):
             out.append(Utt(i, k, words[i].start, words[k].end,
                            " ".join(w.word for w in words[i:k + 1])))
             i = k + 1
+    return out
+
+
+def split_speaker_change(utts, words, audio, sr: int, enc, min_side: float = 1.5,
+                         max_sim: float = 0.5) -> list[Utt]:
+    """Lange Äußerungen an einem Sprecherwechsel teilen, den Whisper nicht
+    als Satzende erkannt hat: an Wortgrenzen beide Hälften per Fingerabdruck
+    vergleichen; ist die unähnlichste Stelle deutlich verschieden (Kosinus
+    unter max_sim), dort teilen (rekursiv)."""
+
+    def emb(a: float, b: float):
+        v = np.asarray(enc(audio[int(a * sr):int(b * sr)]), dtype=np.float32)
+        return v / max(float(np.linalg.norm(v)), 1e-9)
+
+    def text(i: int, j: int) -> str:
+        return " ".join(w.word for w in words[i:j + 1])
+
+    out = []
+    todo = list(utts)
+    while todo:
+        u = todo.pop(0)
+        if u.dur < 2 * min_side:
+            out.append(u)
+            continue
+        cuts = [k for k in range(u.i, u.j)
+                if words[k].end - u.start >= min_side and u.end - words[k + 1].start >= min_side]
+        if len(cuts) > 8:  # nicht jede Wortgrenze rechnen: bevorzugt Pausen, sonst gleichmäßig
+            by_gap = sorted(cuts, key=lambda k: words[k + 1].start - words[k].end, reverse=True)[:4]
+            step = len(cuts) / 4
+            cuts = sorted(set(by_gap) | {cuts[int(n * step)] for n in range(4)})
+        best, best_sim = None, 1.0
+        for k in cuts:
+            try:
+                sim = float(emb(u.start, words[k].end) @ emb(words[k + 1].start, u.end))
+            except Exception:
+                continue
+            if sim < best_sim:
+                best, best_sim = k, sim
+        if best is None or best_sim >= max_sim:
+            out.append(u)
+            continue
+        todo[:0] = [Utt(u.i, best, u.start, words[best].end, text(u.i, best)),
+                    Utt(best + 1, u.j, words[best + 1].start, u.end, text(best + 1, u.j))]
     return out
 
 

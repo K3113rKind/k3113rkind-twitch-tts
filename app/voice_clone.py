@@ -310,10 +310,17 @@ class Envelope:
 
     def end_of(self, words, j: int) -> float | None:
         """Sauberes Ende nach Wort j oder None (endet mitten im Wort, z. B.
-        weil die Aufnahme dort aufhört)."""
+        weil die Aufnahme dort aufhört). Bevorzugt eine längere Ruhe: die
+        kurze Stille vor einem Verschlusslaut am Wortende („Lap-top“, „ha-t“)
+        ist sonst schon „ruhig“ und der letzte Laut fiele weg."""
         hi = min(words[j + 1].start + 0.05 if j + 1 < len(words) else self.length,
-                 words[j].end + 0.45)
-        return self.quiet_after(max(words[j].end - 0.05, words[j].start), hi)
+                 words[j].end + 0.8)
+        lo = max(words[j].end - 0.05, words[j].start)
+        for need in (0.15, 0.08, 0.03):
+            q = self.quiet_after(lo, hi, need)
+            if q is not None:
+                return q
+        return None
 
 
 def pick_windows(words, ideal: float, count: int = CANDIDATES,
@@ -451,7 +458,20 @@ def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelop
     v24 = work / "stimme24.wav"
     to_wav(vocals, v24, 24000, 1)
     audio, _ = sf.read(v24, dtype="float32")
-    utts = [u for u in sprecher.utterances(words) if MIN_SENTENCE_S <= u.dur <= MAX_SENTENCE_S]
+    try:
+        enc = sprecher.SpeakerEncoder(QWEN_BASE_MODELS["0.6b"])
+    except Exception as exc:  # nur „Ähnliche markieren“/Sprecherwechsel fehlen dann
+        step(f"Stimm-Fingerabdruck nicht verfügbar ({str(exc)[:80]}) – „Ähnliche markieren“ geht dann nicht")
+        enc = None
+    # an jedem Satzende trennen – ein Eintrag = ein Satz, nie zwei Sprecher
+    utts = sprecher.utterances(words, sentence_gap=0.0)
+    if enc is not None:
+        n_before = len(utts)
+        utts = sprecher.split_speaker_change(utts, words, audio, 24000, enc,
+                                             max_sim=float(os.environ.get("CLONE_SPLIT_SIM", "0.5")))
+        if len(utts) > n_before:
+            step(f"{len(utts) - n_before} Sprecherwechsel mitten im Satz erkannt – dort geteilt")
+    utts = [u for u in utts if MIN_SENTENCE_S <= u.dur <= MAX_SENTENCE_S]
     if not utts:
         raise RuntimeError("Keine brauchbaren Sätze gefunden (zu kurz oder keine Sprache).")
 
@@ -468,17 +488,15 @@ def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelop
     if folder.is_dir():
         shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True, exist_ok=True)
-    try:
-        enc = sprecher.SpeakerEncoder(QWEN_BASE_MODELS["0.6b"])
-    except Exception as exc:  # nur „Ähnliche markieren“ fehlt dann
-        step(f"Stimm-Fingerabdruck nicht verfügbar ({str(exc)[:80]}) – „Ähnliche markieren“ geht dann nicht")
-        enc = None
     items = []
     for n, u in enumerate(utts, 1):
         a = env.start_of(words, u.i) if env else None
         b = env.end_of(words, u.j) if env else None
         a = max(0.0, (a - 0.06) if a is not None else u.start - 0.05)
-        b = min(len(audio) / 24000, (b + 0.08) if b is not None else u.end + 0.1)
+        # Ende: etwas Ausklang, aber nie ins nächste Wort hinein
+        nxt = words[u.j + 1].start - 0.02 if u.j + 1 < len(words) else len(audio) / 24000
+        b = (b + 0.12) if b is not None else u.end + 0.15
+        b = min(len(audio) / 24000, max(min(b, nxt), u.end))
         piece = audio[int(a * 24000):int(b * 24000)].copy()
         ramp = min(len(piece) // 4, int(0.02 * 24000))
         if ramp > 1:
