@@ -586,3 +586,173 @@ for (const det of document.querySelectorAll("details.fold")) {
   connectWs();
   setInterval(refreshStatus, 5000);
 })();
+
+/* ------------------------------------------- Eigene Stimme aufnehmen
+   12 s Mikrofon -> Administrativ-Instanz (ZONOS3-Stimme). Der Löschschlüssel
+   bleibt nur in diesem Browser (localStorage „own:voices“). */
+(function ownVoice() {
+  const OWN_SECONDS = 12;
+  const recBtn = $("own-rec"), playBtn = $("own-play"), sendBtn = $("own-send");
+  const info = $("own-info"), consent = $("own-consent"), nameIn = $("own-name");
+  let blob = null, ext = ".webm", audio = null;
+
+  const load = () => { try { return JSON.parse(localStorage.getItem("own:voices") || "[]"); } catch (e) { return []; } };
+  const save = (list) => { try { localStorage.setItem("own:voices", JSON.stringify(list)); } catch (e) { /* egal */ } };
+
+  function updateButtons() {
+    const ok = consent.checked && nameIn.value.trim().length > 0;
+    recBtn.disabled = !ok;
+    sendBtn.disabled = !ok || !blob;
+  }
+  consent.addEventListener("change", updateButtons);
+  nameIn.addEventListener("input", () => {
+    nameIn.value = nameIn.value.toLowerCase().replace(/[^a-z0-9_ -]/g, "");
+    updateButtons();
+  });
+
+  function recorderType() {
+    if (!window.MediaRecorder) return null;
+    for (const t of ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"]) {
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t;
+    }
+    return "";
+  }
+
+  recBtn.addEventListener("click", async () => {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showError("Mikrofon-Aufnahme geht im Browser nur über HTTPS.");
+      return;
+    }
+    const type = recorderType();
+    if (type === null) { showError("Dieser Browser kann nicht aufnehmen."); return; }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      showError("Kein Zugriff aufs Mikrofon: " + e.message);
+      return;
+    }
+    hideError();
+    const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const mt = rec.mimeType || type || "audio/webm";
+      ext = mt.includes("mp4") ? ".m4a" : mt.includes("ogg") ? ".ogg" : ".webm";
+      blob = new Blob(chunks, { type: mt });
+      recBtn.disabled = false;
+      recBtn.textContent = "🎙 Neu aufnehmen (12 Sek.)";
+      playBtn.classList.remove("hidden");
+      sendBtn.classList.remove("hidden");
+      info.textContent = "Fertig – erst anhören. Passt es, „Stimme erstellen“.";
+      updateButtons();
+    };
+    rec.start();
+    recBtn.disabled = true;
+    sendBtn.disabled = true;
+    let left = OWN_SECONDS;
+    info.textContent = `Aufnahme läuft … noch ${left} s`;
+    const t = setInterval(() => {
+      left -= 1;
+      if (left > 0) info.textContent = `Aufnahme läuft … noch ${left} s`;
+      else { clearInterval(t); rec.stop(); }
+    }, 1000);
+  });
+
+  playBtn.addEventListener("click", () => {
+    if (!blob) return;
+    if (audio) { audio.pause(); audio = null; playBtn.textContent = "▶ Anhören"; return; }
+    audio = new Audio(URL.createObjectURL(blob));
+    audio.onended = () => { audio = null; playBtn.textContent = "▶ Anhören"; };
+    audio.play();
+    playBtn.textContent = "■ Stopp";
+  });
+
+  sendBtn.addEventListener("click", async () => {
+    if (!blob || !consent.checked) return;
+    const form = new FormData();
+    form.append("name", nameIn.value.trim());
+    form.append("consent", "true");
+    form.append("file", blob, "aufnahme" + ext);
+    sendBtn.disabled = true;
+    recBtn.disabled = true;
+    info.textContent = "Wird erstellt … (dauert ein paar Sekunden)";
+    const res = await fetch("/api/own_voice", { method: "POST", body: form }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      showError(d.detail || "Stimme konnte nicht erstellt werden.");
+      info.textContent = "";
+      updateButtons();
+      return;
+    }
+    hideError();
+    const list = load();
+    list.push({ name: d.name, key: d.key, delete_key: d.delete_key, created: Date.now() });
+    save(list);
+    blob = null;
+    playBtn.classList.add("hidden");
+    sendBtn.classList.add("hidden");
+    recBtn.textContent = "🎙 Aufnehmen (12 Sek.)";
+    info.textContent = d.published === false
+      ? `Stimme „${d.name}“ erstellt – erscheint, sobald die Freigabe übertragen ist.`
+      : `Stimme „${d.name}“ erstellt – steht jetzt in der Stimmenliste.`;
+    statusSet("own:" + d.name, `Eigene Stimme „${d.name}“ erstellt`);
+    updateButtons();
+    render();
+  });
+
+  function render() {
+    const ul = $("own-list");
+    const list = load();
+    ul.innerHTML = "";
+    if (!list.length) { ul.innerHTML = '<li class="muted">Noch keine.</li>'; return; }
+    for (const v of list) {
+      const li = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = v.name;
+      const use = document.createElement("button");
+      use.type = "button";
+      use.className = "btn-secondary";
+      use.textContent = "Wählen";
+      use.title = "Als aktive Stimme verwenden";
+      use.addEventListener("click", () => {
+        const sel = $("voice");
+        if (![...sel.options].some((o) => o.value === v.key)) {
+          showError("Die Stimme ist hier noch nicht angekommen – kurz warten oder Seite neu laden.");
+          return;
+        }
+        sel.value = v.key;
+        sel.dataset.selected = v.key;
+        sel.dispatchEvent(new Event("change"));
+        $("apply-voice").click();
+      });
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn-secondary";
+      del.textContent = "Löschen";
+      del.addEventListener("click", async () => {
+        if (!window.confirm(`Stimme „${v.name}“ endgültig löschen? Die Aufnahme wird auf dem Server entfernt.`)) return;
+        del.disabled = true;
+        const res = await fetch("/api/own_voice/delete", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: v.name, delete_key: v.delete_key }),
+        }).catch(() => null);
+        const d = res ? await res.json().catch(() => ({})) : {};
+        // 404: dort schon gelöscht (z. B. vom Betreiber) -> hier auch austragen
+        if (res && (res.ok || res.status === 404)) {
+          save(load().filter((x) => x.name !== v.name));
+          statusSet("own-del:" + v.name, `Eigene Stimme „${v.name}“ gelöscht`);
+          render();
+        } else {
+          del.disabled = false;
+          showError(d.detail || "Löschen fehlgeschlagen.");
+        }
+      });
+      li.append(label, use, del);
+      ul.append(li);
+    }
+  }
+  render();
+  updateButtons();
+})();

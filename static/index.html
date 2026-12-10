@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>K3113rkind's Twitch TTS</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=12">
+<link rel="stylesheet" href="/static/style.css?v=13">
 </head>
 <body>
 <main class="panel">
@@ -117,6 +117,33 @@
     </div>
   </details>
 
+  <details class="group fold" id="fold-own">
+    <summary>Eigene Stimme aufnehmen</summary>
+    <p class="hint">12 Sekunden ins Mikrofon sprechen – daraus wird eine eigene ZONOS3-Stimme, die danach hier in der Stimmenliste steht.</p>
+    <div class="consent">
+      <p><strong>Bitte vorher lesen:</strong></p>
+      <ul>
+        <li>Die Aufnahme wird auf dem Server der Administrativ-Instanz gespeichert und daraus eine KI-Stimme erzeugt.</li>
+        <li><strong>Jeder mit Zugriff auf diese Instanz oder die Administrativ-Instanz kann die Stimme hören und Texte damit vorlesen lassen</strong> – auch im Stream.</li>
+        <li>Nimm <strong>nur deine eigene Stimme</strong> auf. Fremde Stimmen (Freunde, Promis, Videos) sind nicht erlaubt.</li>
+        <li>Löschen kannst du die Stimme jederzeit selbst – aber nur von <strong>diesem Gerät und Browser</strong> aus (der Löschschlüssel liegt nur hier). Der Betreiber kann sie ebenfalls löschen.</li>
+      </ul>
+      <label class="check"><input id="own-consent" type="checkbox"> Ich habe das gelesen, nehme nur meine eigene Stimme auf und bin mit der Nutzung wie beschrieben ausdrücklich einverstanden.</label>
+    </div>
+    <label>Name der Stimme
+      <input id="own-name" type="text" maxlength="30" placeholder="z. B. dein Twitch-Name" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="hint">Tipp: ruhiger Raum, normal und deutlich sprechen, ganze Sätze – z. B. kurz erzählen, was du heute gemacht hast.</p>
+    <div class="actions">
+      <button id="own-rec" type="button" class="btn-secondary" disabled>🎙 Aufnehmen (12 Sek.)</button>
+      <button id="own-play" type="button" class="btn-secondary hidden">▶ Anhören</button>
+      <button id="own-send" type="button" class="btn-primary hidden">Stimme erstellen</button>
+    </div>
+    <p id="own-info" class="hint"></p>
+    <h3>Meine Stimmen <span class="muted">(auf diesem Gerät aufgenommen)</span></h3>
+    <ul id="own-list" class="own-list"><li class="muted">Noch keine.</li></ul>
+  </details>
+
   <details class="group fold" id="fold-play">
     <summary>Wiedergabe</summary>
     <label>Lautstärke <output id="volume-val">100&nbsp;%</output>
@@ -188,7 +215,7 @@
   </details>
 
 </main>
-<script src="/static/app.js?v=13"></script>
+<script src="/static/app.js?v=14"></script>
 <script src="/static/youtube.js?v=3"></script>
 <script src="/static/overview.js?v=8"></script>
 </body>

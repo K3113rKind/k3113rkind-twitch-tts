@@ -459,3 +459,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   position: absolute; left: 1.25rem; right: 1.25rem; top: 100%; margin: 0.3rem 0 0; z-index: 21;
   background: color-mix(in srgb, var(--warn) 14%, var(--panel)); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5);
 }
+
+/* Eigene Stimme aufnehmen */
+.consent { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0.4rem 0 0.8rem; }
+.consent ul { margin: 0.3rem 0 0.6rem 1.1rem; padding: 0; font-size: 0.88rem; }
+.consent li { margin-bottom: 0.25rem; }
+.own-list { list-style: none; padding: 0; margin: 0.3rem 0 0; }
+.own-list li { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+.own-list li span { flex: 1; }
+.own-list li button { width: auto; flex: none; }

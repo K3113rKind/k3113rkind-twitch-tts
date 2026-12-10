@@ -7,7 +7,7 @@ import hmac
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import File, Form, FastAPI, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -446,6 +446,45 @@ async def _admin_call(method: str, path: str, json_body: dict | None = None) -> 
         raise HTTPException(r.status_code if r.status_code < 500 else 502,
                             data.get("detail") or f"Administrativ-Instanz: Fehler {r.status_code}")
     return data
+
+
+# ------------------------------------------------ Eigene Stimme aufnehmen
+# 12 s Mikrofon -> Administrativ-Instanz legt sie als ZONOS3-Stimme an und
+# gibt sie frei (taucht danach hier in der Stimmenliste auf). Löschen nur
+# mit dem Löschschlüssel, den der Browser des aufnehmenden Geräts behält.
+@app.post("/api/own_voice")
+async def own_voice(file: UploadFile = File(...), name: str = Form(...), consent: bool = Form(False)):
+    import httpx
+
+    if not consent:
+        raise HTTPException(400, "Bitte erst das Einverständnis bestätigen.")
+    data = await file.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Aufnahme zu groß.")
+    url, headers = _admin()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=5)) as client:
+            r = await client.post(f"{url}/api/share/own_voice", headers=headers,
+                                  data={"name": name, "consent": "true"},
+                                  files={"file": (file.filename or "aufnahme.webm", data,
+                                                  file.content_type or "application/octet-stream")})
+    except Exception as exc:
+        raise HTTPException(502, f"Administrativ-Instanz nicht erreichbar: {exc}")
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if r.status_code != 200:
+        raise HTTPException(r.status_code if r.status_code < 500 else 502,
+                            body.get("detail") or f"Administrativ-Instanz: Fehler {r.status_code}")
+    log.info("Eigene Stimme %s auf der Administrativ-Instanz angelegt", body.get("name"))
+    return {**body, "key": remote.PREFIX + body["key"]}
+
+
+@app.post("/api/own_voice/delete")
+async def own_voice_delete(body: dict):
+    return await _admin_call("POST", "/api/share/own_voice/delete",
+                             {"name": str(body.get("name") or ""), "delete_key": str(body.get("delete_key") or "")})
 
 
 @app.post("/api/youtube/prepare")

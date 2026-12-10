@@ -1,6 +1,8 @@
 # Web
 fastapi>=0.115
 uvicorn[standard]>=0.30
+# Datei-Upload (Eigene Stimme aufnehmen)
+python-multipart>=0.0.9
 
 # TTS (Kokoro)
 # torch wird im Dockerfile vorab als CPU-Wheel installiert (spart CUDA-Ballast)
