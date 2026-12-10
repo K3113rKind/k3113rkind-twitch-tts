@@ -1401,17 +1401,52 @@ function renderSentences() {
     play.type = "button";
     play.textContent = "▶";
     play.title = "Anhören";
+    const playIt = () => {
+      candAudio.src = `/api/clone/sentences/${encodeURIComponent(sentState.name)}/${it.idx}.wav?t=${Date.now()}`;
+      candAudio.play().then(() => setCandPlaying(play)).catch((e) => showError("Abspielen nicht möglich: " + e));
+    };
     play.addEventListener("click", () => {
       if (candPlaying === play) { candAudio.pause(); setCandPlaying(null); return; }
-      candAudio.src = `/api/clone/sentences/${encodeURIComponent(sentState.name)}/${it.idx}.wav`;
-      candAudio.play().then(() => setCandPlaying(play)).catch((e) => showError("Abspielen nicht möglich: " + e));
+      playIt();
     });
+    // vorn/hinten 0,1 s wegschneiden (Reste anderer Sprecher) und gleich nochmal anhören
+    const trimBtn = (label, title, body) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sent-trim";
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        const res = await fetch(`/api/clone/sentences/${encodeURIComponent(sentState.name)}/${it.idx}/trim`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        }).catch(() => null);
+        const d = res ? await res.json().catch(() => ({})) : {};
+        b.disabled = false;
+        if (!res || !res.ok) { showError(d.detail || "Schneiden fehlgeschlagen."); return; }
+        hideError();
+        it.seconds = d.seconds;
+        it.trim = d.trim;
+        updMeta();
+        playIt();
+      });
+      return b;
+    };
+    const cutStart = trimBtn("✂ vorn", "Vorn 0,1 s wegschneiden und anhören", { side: "start", seconds: 0.1 });
+    const cutEnd = trimBtn("hinten ✂", "Hinten 0,1 s wegschneiden und anhören", { side: "end", seconds: 0.1 });
+    const undo = trimBtn("↺", "Schnitte zurücknehmen (Original) und anhören", { reset: true });
     const meta = document.createElement("span");
     meta.className = "meta sent-meta";
     const m = Math.floor(it.start / 60), sec = Math.floor(it.start % 60);
-    meta.textContent = `${m}:${String(sec).padStart(2, "0")} · ${fmtSec(it.seconds)}`
-      + (it.score !== undefined ? ` · ≈ ${it.score.toFixed(2).replace(".", ",")}` : "")
-      + ((it.sung || 0) >= 0.5 ? " · ♪" : "");
+    const updMeta = () => {
+      const t = it.trim || [0, 0];
+      const cutTxt = t[0] || t[1] ? ` · ✂ ${t[0] ? "−" + fmtSec(t[0]) + " vorn" : ""}${t[0] && t[1] ? ", " : ""}${t[1] ? "−" + fmtSec(t[1]) + " hinten" : ""}` : "";
+      meta.textContent = `${m}:${String(sec).padStart(2, "0")} · ${fmtSec(it.seconds)}`
+        + (it.score !== undefined ? ` · ≈ ${it.score.toFixed(2).replace(".", ",")}` : "")
+        + ((it.sung || 0) >= 0.5 ? " · ♪" : "") + cutTxt;
+      undo.classList.toggle("hidden", !(t[0] || t[1]));
+      sentSummary();
+    };
     if ((it.sung || 0) >= 0.5) meta.title = "Eher gesungen – klingt als Vorlage leicht singend";
     const txt = document.createElement("input");
     txt.type = "text";
@@ -1419,7 +1454,8 @@ function renderSentences() {
     txt.value = it.text;
     txt.title = "Text muss wortgenau zum Gesprochenen passen – hier korrigieren";
     txt.addEventListener("input", () => { it.text = txt.value; });
-    li.append(cb, play, meta, txt);
+    li.append(cb, play, cutStart, cutEnd, undo, meta, txt);
+    updMeta();
     ul.append(li);
   }
   sentSummary();

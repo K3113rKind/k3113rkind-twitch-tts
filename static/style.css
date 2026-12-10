@@ -607,3 +607,6 @@ a.btn-secondary.hidden { display: none; }
 .sent-bar button { white-space: nowrap; }
 .sent-list li { flex-wrap: wrap; }
 @media (max-width: 560px) { .sent-list input.sent-text { flex-basis: 100%; } }
+
+/* Satzliste: vorn/hinten 0,1 s schneiden */
+.sent-list button.sent-trim { flex: none; padding: 0.25rem 0.45rem; font-size: 0.78rem; white-space: nowrap; }

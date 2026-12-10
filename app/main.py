@@ -1367,6 +1367,57 @@ async def clone_sentences(name: str):
             "singing": bool(meta.get("singing")), "items": items}
 
 
+@app.post("/api/clone/sentences/{name}/{idx}/trim")
+async def clone_sentence_trim(name: str, idx: int, body: dict):
+    """Satz vorn/hinten kürzen (Reste anderer Sprecher entfernen) oder auf
+    das Original zurücksetzen. body: {"side": "start"|"end", "seconds": 0.1}
+    oder {"reset": true}. Das Original bleibt als IDX.orig.wav liegen."""
+    import numpy as np
+    import soundfile as sf
+
+    meta = _sent_meta(name)
+    folder = _sent_dir(meta["name"])
+    it = next((x for x in meta["items"] if int(x["idx"]) == int(idx)), None)
+    wav = folder / f"{int(idx)}.wav"
+    if it is None or not wav.is_file():
+        raise HTTPException(404, "Satz nicht gefunden.")
+    orig = folder / f"{int(idx)}.orig.wav"
+    if body.get("reset"):
+        if orig.is_file():
+            os.replace(orig, wav)
+        it["trim"] = [0.0, 0.0]
+    else:
+        side = body.get("side")
+        if side not in ("start", "end"):
+            raise HTTPException(400, "side muss start oder end sein.")
+        cut = min(1.0, max(0.01, float(body.get("seconds", 0.1))))
+        audio, sr = sf.read(wav, dtype="float32")
+        n = int(round(cut * sr))
+        if len(audio) - n < int(0.5 * sr):
+            raise HTTPException(400, "Kürzer geht nicht – der Satz wäre unter 0,5 s.")
+        if not orig.is_file():
+            shutil.copyfile(wav, orig)
+        audio = audio[n:] if side == "start" else audio[:-n]
+        ramp = min(len(audio) // 4, int(0.01 * sr))  # kein Knacken an der neuen Kante
+        if ramp > 1:
+            if side == "start":
+                audio[:ramp] *= np.linspace(0, 1, ramp, dtype=np.float32)
+            else:
+                audio[-ramp:] *= np.linspace(1, 0, ramp, dtype=np.float32)
+        tmp = folder / f".{int(idx)}.wav.tmp"
+        sf.write(tmp, audio, sr, format="WAV")
+        os.replace(tmp, wav)
+        trim = list(it.get("trim") or [0.0, 0.0])
+        trim[0 if side == "start" else 1] = round(trim[0 if side == "start" else 1] + cut, 2)
+        it["trim"] = trim
+    info = sf.info(wav)
+    it["seconds"] = round(info.frames / info.samplerate, 1)
+    tmpj = folder / ".saetze.json.tmp"
+    tmpj.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmpj, folder / "saetze.json")
+    return {"idx": int(idx), "seconds": it["seconds"], "trim": it["trim"]}
+
+
 @app.get("/api/clone/sentences/{name}/{idx}.wav")
 async def clone_sentence_wav(name: str, idx: int):
     meta = _sent_meta(name)
