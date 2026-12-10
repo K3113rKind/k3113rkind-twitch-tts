@@ -181,14 +181,26 @@ function renderStatus() {
   const next = nextBy.progress || nextBy.queue || "";  // Chat: wer als Nächstes dran ist
   box.innerHTML = "";
   const runs = Object.entries(runningJobs);
+  // „als Nächstes“ über den laufenden Aufträgen: was ohne Unterbrechung als
+  // Nächstes kommt (Schritt des Auftrags bzw. nächste Chat-Nachricht)
+  const nexts = runs.filter(([key]) => nextBy[key]).map(([key]) => nextBy[key]);
+  if (next) nexts.push(next);
+  for (const text of nexts) {
+    const div = document.createElement("div");
+    div.className = "line next";
+    const t = document.createElement("span");
+    t.className = "time";
+    t.textContent = "als Nächstes";
+    div.append(t, document.createTextNode(text));
+    box.append(div);
+  }
   for (const [key, r] of runs) {
     const div = document.createElement("div");
     div.className = "line running";
     const t = document.createElement("span");
     t.className = "time";
     t.textContent = "läuft " + fmtRun(Date.now() - r.since);
-    const nx = nextBy[key] ? ` → danach: ${nextBy[key]}` : "";
-    div.append(t, document.createTextNode(r.text + nx));
+    div.append(t, document.createTextNode(r.text));
     if (key === "warm") {  // Aufwärmen abbrechen (z. B. vor dem Erstellen einer Stimme)
       const x = document.createElement("button");
       x.type = "button";
@@ -206,19 +218,13 @@ function renderStatus() {
     }
     box.append(div);
   }
-  if (next) {
+  const free = Math.max(1, 6 - runs.length - nexts.length);
+  // die Zeile, die oben schon als „läuft“ steht, nicht doppelt zeigen
+  const runTexts = new Set(runs.map(([, r]) => r.text));
+  statusLines.filter((l) => !runTexts.has(l.text)).slice(0, open ? 60 : free).forEach((l, k) => {
     const div = document.createElement("div");
-    div.className = "line next";
-    const t = document.createElement("span");
-    t.className = "time";
-    t.textContent = "als Nächstes";
-    div.append(t, document.createTextNode(next));
-    box.append(div);
-  }
-  const free = Math.max(1, 6 - runs.length - (next ? 1 : 0));
-  statusLines.slice(0, open ? 60 : free).forEach((l, k) => {
-    const div = document.createElement("div");
-    div.className = "line" + (k === 0 ? " current" : " past") + (l.err ? " err" : "");
+    // läuft etwas, ist das oben das Aktuelle – der Verlauf ist dann Vergangenheit
+    div.className = "line" + (k === 0 && !runs.length ? " current" : " past") + (l.err ? " err" : "");
     const t = document.createElement("span");
     t.className = "time";
     t.textContent = l.time;
