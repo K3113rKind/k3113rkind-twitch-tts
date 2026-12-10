@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=67">
+<link rel="stylesheet" href="/static/style.css?v=68">
 </head>
 <body>
 <main class="panel">
@@ -303,6 +303,7 @@
   <details class="group fold" id="fold-clone">
     <summary>Eigene Stimme erstellen</summary>
     <div id="clone-section">
+    <h3 class="step-head"><span class="step-no">①</span> Quelle</h3>
     <label>Video-Link <span class="muted">(Qwen – Stimme aus einem Video oder einer Aufnahme übernehmen)</span>
       <input id="clone-url" type="url" placeholder="Link zu YouTube- oder Twitch-Video …" autocomplete="off" spellcheck="false">
     </label>
@@ -338,35 +339,50 @@
       <input id="clone-singing" type="checkbox"> ♪ Gesang-Modus <span class="muted">(Lied – Hauptstimme freistellen, dauert etwas länger)</span>
     </label>
     <div class="actions">
-      <button id="clone-start" type="button" class="btn-secondary">Stimme erstellen</button>
+      <button id="clone-start" type="button" class="btn-secondary">Sätze heraussuchen →</button>
     </div>
     <div id="clone-result" class="hidden">
-      <div id="clone-sents-box" class="hidden">
-        <h3>Sätze auswählen <span class="muted">(▶ anhören, gute Sätze der gewünschten Person anhaken, Text bei Bedarf korrigieren)</span></h3>
-        <div class="sent-bar">
-          <span id="clone-sents-sum" class="muted">0 Sätze gewählt</span>
-          <button id="clone-sents-similar" type="button" class="btn-secondary" title="Sätze mit ähnlicher Stimme wie die angehakten dazu anhaken (am besten vorher 2–3 sichere anhaken) – danach per ▶ prüfen">≈ Ähnliche markieren</button>
-          <button id="clone-sents-none" type="button" class="btn-secondary">Keine</button>
-          <button id="clone-sents-build" type="button" class="btn-primary" title="Angehakte Sätze in zeitlicher Reihenfolge zur Vorlage zusammenfügen – die Stimme ist danach sofort nutzbar">Vorlage bauen</button>
+      <section id="clone-step2" class="clone-step">
+        <div id="clone-sents-box" class="hidden">
+          <h3><span class="step-no">②</span> Sätze wählen <span class="muted">(▶ anhören, gute Sätze der gewünschten Person anhaken, Grenzen mit vorn/hinten −/+ anpassen, Text bei Bedarf korrigieren)</span></h3>
+          <div class="sent-bar">
+            <span id="clone-sents-sum" class="muted">0 Sätze gewählt</span>
+            <button id="clone-sents-similar" type="button" class="btn-secondary" title="Sätze mit ähnlicher Stimme wie die angehakten dazu anhaken (am besten vorher 2–3 sichere anhaken) – danach per ▶ prüfen">≈ Ähnliche markieren</button>
+            <button id="clone-sents-none" type="button" class="btn-secondary">Keine</button>
+          </div>
+          <ul id="clone-sents" class="clone-list sent-list"></ul>
+          <button id="clone-sents-build" type="button" class="btn-primary step-next" title="Angehakte Sätze in zeitlicher Reihenfolge zur Vorlage zusammenfügen – die Stimme ist danach sofort nutzbar">Weiter: Vorlage bauen →</button>
         </div>
-        <ul id="clone-sents" class="clone-list sent-list"></ul>
-      </div>
-      <div id="clone-cands-box" class="hidden">
-        <h3 id="clone-cands-title">Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span></h3>
-        <ul id="clone-cands" class="clone-list"></ul>
-      </div>
-      <label>Text der Vorlage <span id="clone-text-which" class="muted"></span> <span class="muted">(muss wortgenau stimmen – bei Fehlern korrigieren)</span>
-        <textarea id="clone-text" class="say-text" rows="3"></textarea>
-      </label>
-      <div class="actions">
-        <button id="clone-tpl-play" type="button" class="btn-secondary" data-idle="▶ Vorlage anhören" title="Die aktuelle Vorlage der Stimme anhören (z. B. frisch gebaut) – vor dem Erzeugen von DE/EN-Vorlagen prüfen">▶ Vorlage anhören</button>
-        <button id="clone-text-save" type="button" class="btn-secondary">Text speichern</button>
-        <label class="var-temp" title="Temperatur nur für diese Varianten (die Chat-Einstellung bleibt): höher = mehr Textur wie Rauheit und Hauchen, aber auch mehr Ausreißer. Standard im Chat 0,9.">Temperatur
-          <input id="clone-var-temp" type="number" min="0.3" max="1.5" step="0.05" value="1.0">
+        <div id="clone-cands-box" class="hidden">
+          <h3 id="clone-cands-title"><span class="step-no">②</span> Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span></h3>
+          <ul id="clone-cands" class="clone-list"></ul>
+        </div>
+      </section>
+      <section id="clone-step3" class="clone-step hidden">
+        <h3><span class="step-no">③</span> Vorlage prüfen <span id="clone-step3-state" class="step-ok">✓ Stimme ist nutzbar</span></h3>
+        <label>Text der Vorlage <span id="clone-text-which" class="muted"></span> <span class="muted">(muss wortgenau stimmen – bei Fehlern korrigieren)</span>
+          <textarea id="clone-text" class="say-text" rows="3"></textarea>
         </label>
-        <button id="clone-germanize" type="button" class="btn-secondary" title="Mit dieser Vorlage deutsche Sätze sprechen lassen (Qwen 1.7B) – die beste davon als neue, deutsche Vorlage übernehmen. Gut für Stimmen aus englischen Videos: weniger Akzent.">🇩🇪 Deutsche Vorlagen erzeugen</button>
-        <button id="clone-englishize" type="button" class="btn-secondary" title="Mit dieser Vorlage englische Sätze sprechen lassen (Qwen 1.7B) – z. B. eine deutsche Stimme gezielt mit deutschem Akzent auf Englisch. Die beste als englische Vorlage übernehmen.">🇬🇧 Englische Vorlagen erzeugen</button>
-      </div>
+        <div class="actions">
+          <button id="clone-tpl-play" type="button" class="btn-secondary" data-idle="▶ Vorlage anhören" title="Die Vorlage selbst anhören: sauber geschnitten, nur die richtige Person?">▶ Vorlage anhören</button>
+          <button id="clone-tpl-preview" type="button" class="btn-secondary" title="Qwen spricht den Testsatz mit dieser Vorlage (in der oben eingestellten Ausgabesprache)">🔊 Hörprobe mit Qwen</button>
+          <button id="clone-text-save" type="button" class="btn-secondary">Text speichern</button>
+          <button id="clone-back-sents" type="button" class="btn-secondary hidden" title="Häkchen oder Grenzen ändern und neu bauen">← Zurück zu den Sätzen</button>
+        </div>
+      </section>
+      <details id="clone-step4" class="clone-step fold-step hidden">
+        <summary><span class="step-no">④</span> Optional: Sprechweise verbessern <span id="clone-step4-state" class="muted"></span></summary>
+        <p class="hint">Gegen Akzent: Qwen spricht mit der Vorlage einen Übungstext in der Zielsprache – 6 Varianten mit steigender Temperatur (0,8 = glatt und sicher … 1,3 = mehr Rauheit/Hauchen, aber mehr Ausreißer). Die beste übernehmen. Kostet etwas Stimmcharakter; die gebaute Vorlage lässt sich jederzeit zurückholen. Rechnet mit <span id="clone-var-model">Qwen 1.7B</span>, nur bei gestopptem Chat.</p>
+        <div class="actions var-actions">
+          <div class="lang-switch var-lang" role="group" aria-label="Zielsprache">
+            <button type="button" data-lang="de" class="on">DE</button>
+            <button type="button" data-lang="en">EN</button>
+          </div>
+          <button id="clone-variants" type="button" class="btn-secondary">6 Varianten erzeugen</button>
+          <button id="clone-restore" type="button" class="btn-secondary hidden" title="Die aus den Sätzen gebaute Vorlage wieder verwenden">↩ Zurück zur gebauten Vorlage</button>
+        </div>
+        <ul id="clone-vars" class="clone-list"></ul>
+      </details>
     </div>
     <h3>Vorhandene eigene Stimmen</h3>
     <ul id="clone-list" class="clone-list"><li class="muted">Keine eigenen Stimmen.</li></ul>
@@ -399,7 +415,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=91"></script>
+<script src="/static/app.js?v=92"></script>
 <script src="/static/youtube.js?v=12"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

@@ -1182,7 +1182,10 @@ async def _run_clone(source: str, name: str, seconds: float, root: str, direct: 
         shutil.rmtree(root, ignore_errors=True)
 
 
-GERMANIZE_COUNT = 6         # so viele deutsche Vorlagen zur Auswahl
+GERMANIZE_COUNT = 6         # so viele Varianten zur Auswahl
+# Je Variante eine andere Temperatur (gleicher Text): niedrig = glatt und
+# sicher, hoch = mehr Textur (Rauheit, Hauchen), aber mehr Ausreißer
+VARIANT_TEMPS = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
 GERMANIZE_SENTENCES = 3     # Sätze je Vorlage (~10–15 s)
 
 
@@ -1207,7 +1210,7 @@ def _germanize_texts(count: int, lang: str = "de") -> list[str]:
 LANG_WORD = {"de": ("deutsche", "DE"), "en": ("englische", "EN")}
 
 
-async def _clone_germanize(name: str, lang: str = "de", temperature: float | None = None) -> int:
+async def _clone_germanize(name: str, lang: str = "de") -> int:
     """Zweistufig eindeutschen: Mit der (z. B. englischen) Vorlage deutsche
     Sätze sprechen lassen und als weitere Ausschnitte speichern. Der beste
     davon wird – per Ohr ausgewählt – zur neuen, deutschen Vorlage: gleiche
@@ -1225,51 +1228,48 @@ async def _clone_germanize(name: str, lang: str = "de", temperature: float | Non
         raise RuntimeError("Für diese Stimme gibt es keine Qwen-Variante.")
     folder = _cand_dir(name)
     folder.mkdir(parents=True, exist_ok=True)
-    texts = _germanize_texts(GERMANIZE_COUNT, lang)
+    text = _germanize_texts(1, lang)[0]
+    temps = VARIANT_TEMPS[:GERMANIZE_COUNT]
+    texts = [text] * len(temps)  # gleicher Text: Unterschiede kommen nur von der Temperatur
     first = max([int(p.stem) for p in folder.glob("*.wav") if p.stem.isdigit()] or [0]) + 1
-    if temperature is None:
-        temperature = config.get("qwen_temperature")
     word, tag = LANG_WORD[lang]
-    clone_job["log"].append(f"Erzeuge {len(texts)} {word} Varianten zur Auswahl mit {VOICES[voice]['label']} "
-                            f"(Temperatur {temperature:.2f})".replace(".", ",")
-                            + " – danach die beste als Vorlage übernehmen …")
+    clone_job["log"].append(f"Erzeuge {len(texts)} {word} Varianten mit {VOICES[voice]['label']} "
+                            f"(Temperatur {temps[0]:g}–{temps[-1]:g}, gleicher Text)".replace(".", ",")
+                            + " – danach die beste übernehmen …")
     base = time.monotonic() + 3600  # Chat/Testtexte gehen vor
     done = 0
 
     async def one(k: int, text: str) -> None:
         nonlocal done
         r = await asyncio.to_thread(with_priority, (base, k), tts_module.with_lang, lang,
-                                    tts.synthesize, text, voice, 1.0, temperature, None,
+                                    tts.synthesize, text, voice, 1.0, temps[k], None,
                                     cache=False)
         samples = klang.normalize_loudness(r.samples, r.sample_rate)
         idx = first + k
         sf.write(folder / f".{idx}.wav.tmp", samples, r.sample_rate, subtype="PCM_16", format="WAV")
         (folder / f"{idx}.txt").write_text(text + "\n", encoding="utf-8")
-        (folder / f"{idx}.{lang}").write_text("", encoding="utf-8")
+        (folder / f"{idx}.{lang}").write_text(f"{temps[k]:g}\n", encoding="utf-8")  # Temperatur
         os.replace(folder / f".{idx}.wav.tmp", folder / f"{idx}.wav")
         done += 1
         clone_job["log"].append(f"{word.capitalize()} Variante {done} von {len(texts)} fertig")
 
     await asyncio.gather(*(one(k, t) for k, t in enumerate(texts)))
-    clone_job["log"].append(f"Fertig – unter „Ausschnitte“ die {word}n Varianten ({tag}) anhören und "
-                            "die beste mit „Diesen nehmen“ übernehmen.")
+    clone_job["log"].append(f"Fertig – unter ④ die {word}n Varianten ({tag}) anhören und "
+                            "die beste mit „Übernehmen“ zur Vorlage machen.")
     return len(texts)
 
 
 @app.post("/api/clone/candidates/{name}/englisch")
-async def clone_englishize(name: str, temperature: float | None = None):
+async def clone_englishize(name: str):
     """Englische Vorlagen erzeugen – gezielt englisch sprechend (z. B. eine
     deutsche Stimme mit deutschem Akzent auf Englisch)."""
-    return await clone_germanize(name, "en", temperature)
+    return await clone_germanize(name, "en")
 
 
 @app.post("/api/clone/candidates/{name}/deutsch")
-async def clone_germanize(name: str, lang: str = "de", temperature: float | None = None):
+async def clone_germanize(name: str, lang: str = "de"):
     """Deutsche Vorlagen für eine eigene Stimme erzeugen (nur bei gestopptem
     Chat – rechnet mit Qwen 1.7B und würde die Ausgabe sonst ausbremsen)."""
-    # nur für diese Varianten (Chat-Einstellung bleibt): höher = mehr Textur
-    # (Rauheit, Hauchen), aber auch mehr Ausreißer
-    temp = None if temperature is None else min(1.5, max(0.3, float(temperature)))
     name = name.strip().lower()
     if not CLONE_NAME.match(name) or not (ref_dir() / f"{name}.wav").exists():
         raise HTTPException(404, "Diese eigene Stimme gibt es nicht.")
@@ -1280,7 +1280,7 @@ async def clone_germanize(name: str, lang: str = "de", temperature: float | None
 
     async def run() -> None:
         try:
-            await _clone_germanize(name, lang, temp)
+            await _clone_germanize(name, lang)
         except Exception as exc:
             log.exception("Vorlagen (%s) für %s fehlgeschlagen", lang, name)
             clone_job["error"] = str(exc)
@@ -1400,8 +1400,13 @@ async def clone_sentences(name: str):
              for it in meta["items"]]
     if meta.get("singing"):  # Lied: gesprochene Stellen zuerst
         items.sort(key=lambda it: (it.get("sung", 0) >= 0.5, it["start"]))
-    return {"name": meta["name"], "language": meta.get("language", "de"),
-            "singing": bool(meta.get("singing")), "items": items}
+    n = meta["name"]
+    chosen_f = _cand_dir(n) / "gewaehlt"
+    return {"name": n, "language": meta.get("language", "de"),
+            "singing": bool(meta.get("singing")), "items": items,
+            "template": (ref_dir() / f"{n}.wav").is_file(),
+            "backup": (_sent_dir(n) / "gebaut.wav").is_file(),
+            "variant_active": chosen_f.is_file()}
 
 
 @app.post("/api/clone/sentences/{name}/{idx}/trim")
@@ -1555,12 +1560,56 @@ async def clone_sentences_build(name: str, body: dict):
     (ref_dir() / f"{name}.txt").write_text(text + "\n", encoding="utf-8")
     os.replace(tmp, ref_dir() / f"{name}.wav")
     raw.unlink(missing_ok=True)
+    # gebaute Vorlage sichern: nach dem Ausprobieren einer Variante zurückholbar
+    shutil.copyfile(ref_dir() / f"{name}.wav", _sent_dir(name) / "gebaut.wav")
+    (_sent_dir(name) / "gebaut.txt").write_text(text + "\n", encoding="utf-8")
+    (_cand_dir(name) / "gewaehlt").unlink(missing_ok=True)  # keine Variante mehr aktiv
+    tts.forget_clone(name)
     (_sent_dir(name) / "saetze.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     sync_clone_voices()
     await broadcaster.send({"type": "voices_changed"})
     seconds = sum(len(p) for p in parts[:-1]) / 24000
     return {"ok": True, "name": name, "seconds": round(seconds, 1), "sentences": len(texts), "text": text,
             "language": meta.get("language", "de")}
+
+
+def _variant_model(name: str) -> str:
+    """Womit „Varianten erzeugen“ rechnet (wie _clone_germanize)."""
+    return "Qwen 1.7B" if is_available(f"klon-1.7b-{name}") else "Qwen 0.6B"
+
+
+def _variant_temp(wav: Path) -> float | None:
+    """Temperatur einer erzeugten Variante (steht in IDX.de/IDX.en; alte leer)."""
+    for suf in (".de", ".en"):
+        f = wav.with_suffix(suf)
+        if f.exists():
+            try:
+                return float(f.read_text(encoding="utf-8").strip())
+            except ValueError:
+                return None
+    return None
+
+
+@app.post("/api/clone/sentences/{name}/restore")
+async def clone_sentences_restore(name: str):
+    """Zurück zur aus den Sätzen gebauten Vorlage (nach einer Variante)."""
+    meta = _sent_meta(name)
+    name = meta["name"]
+    wav, txt = _sent_dir(name) / "gebaut.wav", _sent_dir(name) / "gebaut.txt"
+    if not wav.is_file():
+        raise HTTPException(404, "Keine gebaute Vorlage gesichert – erst „Vorlage bauen“.")
+    if clone_job.get("running") and clone_job.get("name") == name:
+        raise HTTPException(409, "Diese Stimme wird gerade bearbeitet.")
+    tmp = ref_dir() / f".{name}.wav.tmp"
+    shutil.copyfile(wav, tmp)
+    text = txt.read_text(encoding="utf-8").strip() if txt.exists() else ""
+    (ref_dir() / f"{name}.txt").write_text(text + "\n", encoding="utf-8")
+    os.replace(tmp, ref_dir() / f"{name}.wav")
+    (_cand_dir(name) / "gewaehlt").unlink(missing_ok=True)
+    tts.forget_clone(name)
+    sync_clone_voices()
+    await broadcaster.send({"type": "voices_changed"})
+    return {"ok": True, "name": name, "text": text}
 
 
 def _cand_dir(name: str) -> Path:
@@ -1604,8 +1653,9 @@ async def clone_candidates(name: str):
                     "speaker": spk.read_text(encoding="utf-8").strip() if spk.exists() else "",
                     "text": txt.read_text(encoding="utf-8").strip() if txt.exists() else "",
                     "german": wav.with_suffix(".de").exists(),
-                    "english": wav.with_suffix(".en").exists()})
-    return {"name": name, "chosen": chosen, "candidates": out}
+                    "english": wav.with_suffix(".en").exists(),
+                    "temp": _variant_temp(wav)})
+    return {"name": name, "chosen": chosen, "candidates": out, "variant_model": _variant_model(name)}
 
 
 @app.get("/api/clone/template/{name}.wav")

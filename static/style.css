@@ -621,3 +621,14 @@ a.btn-secondary.hidden { display: none; }
 
 .var-temp { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; margin: 0; font-size: 0.8rem; flex: none; }
 .var-temp input { width: 5rem; margin: 0; }
+
+/* Stimme erstellen: Schritte ①–④ */
+.clone-step { border-top: 1px solid var(--line); padding-top: 0.6rem; margin-top: 0.8rem; }
+.step-no { display: inline-block; min-width: 1.4em; color: var(--accent); font-weight: 700; }
+.step-ok { font-size: 0.8rem; color: #3fb950; font-weight: 600; margin-left: 0.4rem; }
+.step-next { margin-top: 0.6rem; width: 100%; }
+.step-next:disabled { opacity: 0.5; }
+details.fold-step > summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
+.var-actions { align-items: center; flex-wrap: wrap; }
+.var-lang button { padding: 0.35rem 0.8rem; }
+#clone-vars li .var-temp-tag { font-weight: 600; color: var(--fg, inherit); }

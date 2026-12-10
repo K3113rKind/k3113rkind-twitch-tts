@@ -1111,7 +1111,7 @@ function showCloneStatus(job) {
   if (job.running) cloneFollow = true;
   if (!cloneFollow) {
     el.cloneStart.disabled = false;
-    el.cloneStart.textContent = "Stimme erstellen";
+    el.cloneStart.textContent = "Sätze heraussuchen →";
     if (job.result && job.result.name === job.name && el.cloneResult.dataset.name !== job.result.name) {
       el.cloneText.value = job.result.text || "";
       el.cloneResult.dataset.name = job.result.name;
@@ -1130,7 +1130,7 @@ function showCloneStatus(job) {
     statusSet("clone-err", who + "Fehler: " + job.error, true);
   }
   el.cloneStart.disabled = !!job.running;
-  el.cloneStart.textContent = job.running ? `Erstelle „${job.name}“ …` : "Stimme erstellen";
+  el.cloneStart.textContent = job.running ? `Bearbeite „${job.name}“ …` : "Sätze heraussuchen →";
   // Ergebnis nur zeigen, wenn es zu diesem Auftrag gehört (beim Eindeutschen
   // einer anderen Stimme bleibt die Ansicht bei der gerade bearbeiteten)
   if (job.result && job.result.name === job.name) {
@@ -1160,33 +1160,66 @@ async function pollClone() {
     if (el.cloneResult.dataset.name && !el.cloneResult.classList.contains("hidden")) {
       loadCandidates(el.cloneResult.dataset.name);
     }
-    $("clone-germanize").disabled = false;
-    $("clone-englishize").disabled = false;
+    $("clone-variants").disabled = false;
   }
 }
 
-// Vorlagen in einer Sprache erzeugen (Qwen 1.7B spricht Übungssätze mit der
-// Stimme): DE gegen englischen Akzent, EN gezielt englisch (auch mit Akzent)
-async function makeLangTemplates(lang, btn) {
+// ④ Varianten in der Zielsprache erzeugen (Qwen spricht einen Übungstext mit
+// der Vorlage, 6 Temperaturen): DE gegen englischen Akzent, EN gezielt englisch
+let varLang = "de";
+function setVarLang(lang) {
+  varLang = lang === "en" ? "en" : "de";
+  for (const b of document.querySelectorAll(".var-lang button")) b.classList.toggle("on", b.dataset.lang === varLang);
+}
+for (const b of document.querySelectorAll(".var-lang button")) b.addEventListener("click", () => setVarLang(b.dataset.lang));
+$("clone-variants").addEventListener("click", async () => {
   const name = el.cloneResult.dataset.name;
   if (!name) return;
+  const btn = $("clone-variants");
   btn.disabled = true;
-  const t = parseFloat($("clone-var-temp").value);
-  const q = Number.isFinite(t) ? `?temperature=${t}` : "";
-  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${lang === "en" ? "englisch" : "deutsch"}${q}`,
+  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${varLang === "en" ? "englisch" : "deutsch"}`,
     { method: "POST" }).catch(() => null);
   if (!res || !res.ok) {
     const b = res ? await res.json().catch(() => ({})) : {};
-    showError(b.detail || "Vorlagen konnten nicht gestartet werden.");
+    showError(b.detail || "Varianten konnten nicht gestartet werden.");
     btn.disabled = false;
     return;
   }
   hideError();
   if (!clonePoll) clonePoll = setInterval(pollClone, 1500);
   pollClone();
-}
-$("clone-germanize").addEventListener("click", () => makeLangTemplates("de", $("clone-germanize")));
-$("clone-englishize").addEventListener("click", () => makeLangTemplates("en", $("clone-englishize")));
+});
+$("clone-restore").addEventListener("click", async () => {
+  const name = el.cloneResult.dataset.name;
+  if (!name) return;
+  const res = await fetch(`/api/clone/sentences/${encodeURIComponent(name)}/restore`, { method: "POST" }).catch(() => null);
+  const d = res ? await res.json().catch(() => ({})) : {};
+  if (!res || !res.ok) { showError(d.detail || "Zurückholen fehlgeschlagen."); return; }
+  hideError();
+  el.cloneText.value = d.text || "";
+  statusSet("clone-used", `Stimme „${name}“: wieder die gebaute Vorlage`);
+  loadCandidates(name);
+});
+$("clone-back-sents").addEventListener("click", () => {
+  $("clone-step2").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("clone-tpl-preview").addEventListener("click", async () => {
+  const name = el.cloneResult.dataset.name;
+  if (!name) return;
+  const btn = $("clone-tpl-preview");
+  btn.disabled = true;
+  let res = null;
+  for (const size of ["0.6b", "1.7b"]) {
+    res = await fetch("/api/preview", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voice: `klon-${size}-${name}` }) }).catch(() => null);
+    if (res && res.status !== 404 && res.status !== 400) break;
+  }
+  btn.disabled = false;
+  if (!res || !res.ok) {
+    const d = res ? await res.json().catch(() => ({})) : {};
+    showError(d.detail || "Hörprobe fehlgeschlagen.");
+  } else hideError();
+});
 
 async function startClone(overwrite = false) {
   const name = el.cloneName.value.trim().toLowerCase();
@@ -1495,10 +1528,12 @@ function renderSentences() {
   }
   sentSummary();
 }
+let sentInfo = null;  // Satzliste-Infos: template, backup, variant_active, language
 async function loadSentences(name) {
   const data = await fetch(`/api/clone/sentences/${encodeURIComponent(name)}`).then((r) => r.json()).catch(() => null);
   const items = (data && data.items) || [];
   $("clone-sents-box").classList.toggle("hidden", !items.length);
+  sentInfo = items.length ? data : null;
   if (!items.length) return false;
   sentState = { name, items: items.map((it) => ({ ...it, sel: !!it.chosen })) };
   $("clone-sents-similar").disabled = !items.some((it) => it.similar_ok);
@@ -1541,6 +1576,8 @@ $("clone-sents-build").addEventListener("click", async () => {
   statusSet("sentbuild:" + Date.now(), `Stimme „${d.name}“: Vorlage aus ${d.sentences} Sätzen gebaut (${fmtSec(d.seconds)}) – steht jetzt in der Stimmenliste`);
   refreshStatus();
   if (typeof loadCloneList === "function") loadCloneList();
+  await loadCandidates(d.name);
+  $("clone-step3").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 // Aktuelle Vorlage anhören – vor dem Erzeugen von DE/EN-Vorlagen prüfen
@@ -1555,68 +1592,111 @@ $("clone-tpl-play").addEventListener("click", () => {
 });
 
 async function loadCandidates(name) {
-  // Satzliste vorhanden: darunter nur erzeugte DE/EN-Vorlagen als Ausschnitte
+  // Satzliste (②) oder – bei Mikrofon/älteren Stimmen – Ausschnitte (②),
+  // dann Vorlage prüfen (③) und optional Varianten (④)
   const withSentences = await loadSentences(name);
   const data = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}`)
     .then((r) => r.json()).catch(() => null);
+  const all = (data && data.candidates) || [];
+  const vars = all.filter((c) => c.german || c.english).sort((a, b) => b.idx - a.idx);
+  const cands = withSentences ? [] : all.filter((c) => !c.german && !c.english);
+  const chosen = data ? data.chosen : null;
+  const varActive = vars.some((c) => c.idx === chosen);
+  const hasTemplate = withSentences ? !!sentInfo.template : all.length > 0;
+
+  // ② Ausschnitte (ohne Satzliste)
   el.cloneCands.innerHTML = "";
-  $("clone-text-which").textContent = withSentences ? "(gebaute Vorlage)" : "";
-  const list = ((data && data.candidates) || []).filter((c) => !withSentences || c.german || c.english);
-  // auch bei nur einem Ausschnitt zeigen: zum Anhören (Text und Störgeräusche prüfen)
-  el.cloneCandsBox.classList.toggle("hidden", list.length < 1);
-  $("clone-cands-title").innerHTML = list.some((c) => c.speaker)
-    ? 'Sprecher wählen <span class="muted">(mehrere Personen erkannt – ▶ anhören und den richtigen nehmen; je Sprecher bis zu 2 Vorlagen)</span>'
-    : list.length > 1
+  el.cloneCandsBox.classList.toggle("hidden", cands.length < 1);
+  $("clone-cands-title").innerHTML = '<span class="step-no">②</span> ' + (cands.some((c) => c.speaker)
+    ? 'Sprecher wählen <span class="muted">(mehrere Personen erkannt – ▶ anhören und den richtigen nehmen)</span>'
+    : cands.length > 1
     ? 'Ausschnitt wählen <span class="muted">(anhören mit ▶, der beste ist vorausgewählt)</span>'
-    : 'Vorlage anhören <span class="muted">(▶ – passt der Text, sind Störgeräusche weg?)</span>';
-  for (const c of list) {
-    const li = document.createElement("li");
-    const play = document.createElement("button");
-    play.type = "button";
-    play.textContent = "▶";
-    play.title = "Anhören";
-    play.addEventListener("click", () => {
-      if (candPlaying === play) { candAudio.pause(); setCandPlaying(null); return; }
-      for (const x of el.cloneCands.querySelectorAll("li.listening")) x.classList.remove("listening");
-      li.classList.add("listening");
-      candAudio.src = `/api/clone/candidates/${encodeURIComponent(name)}/${c.idx}.wav?t=${Date.now()}`;
-      candAudio.play().then(() => setCandPlaying(play)).catch((e) => showError("Abspielen nicht möglich: " + e));
-    });
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    meta.textContent = `${c.idx || "Vorlage"}${c.speaker ? " · " + c.speaker : ""}${c.german ? " · DE" : ""}${c.english ? " · EN" : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
-    if (data.chosen === c.idx) {
-      li.classList.add("chosen");
-      // Textfeld gehört immer zum gewählten Ausschnitt
-      el.cloneText.value = c.text;
-      $("clone-text-which").textContent = c.idx ? `(Ausschnitt ${c.idx}${c.german ? ", DE" : ""}${c.english ? ", EN" : ""})` : "(aktuelle Vorlage)";
-    }
-    meta.title = c.text;
-    const pick = document.createElement("button");
-    pick.type = "button";
-    const active = data.chosen === c.idx;
-    pick.textContent = active ? "✓ gewählt" : "Diesen nehmen";
-    pick.disabled = active;
-    pick.addEventListener("click", async () => {
-      pick.disabled = true;
-      const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${c.idx}`, { method: "POST" });
-      if (!res.ok) {
-        const b = await res.json().catch(() => ({}));
-        showError(b.detail || "Übernehmen fehlgeschlagen");
-        pick.disabled = false;
-        return;
-      }
-      const r = await res.json();
-      hideError();
-      el.cloneText.value = r.text;
-      el.cloneResult.dataset.name = name;
-      // „Verwendet: …“ im Status auf den neuen Ausschnitt umstellen
-statusSet("clone-used", `Stimme „${name}“: Ausschnitt ${c.idx} übernommen (${fmtSec(c.seconds)})`);
-      loadCandidates(name);
-    });
-    li.append(play, meta, pick);
-    el.cloneCands.append(li);
+    : 'Ausschnitt <span class="muted">(▶ – passt der Text, sind Störgeräusche weg?)</span>');
+  for (const c of cands) el.cloneCands.append(candItem(name, c, chosen, false));
+
+  // ③ Vorlage prüfen
+  $("clone-step3").classList.toggle("hidden", !hasTemplate);
+  $("clone-back-sents").classList.toggle("hidden", !withSentences);
+  const which = varActive
+    ? (() => { const c = vars.find((v) => v.idx === chosen); return `(Variante ${c.english ? "EN" : "DE"}${c.temp ? ", Temperatur " + String(c.temp).replace(".", ",") : ""})`; })()
+    : withSentences ? "(aus den Sätzen gebaut)" : chosen ? `(Ausschnitt ${chosen})` : "";
+  $("clone-text-which").textContent = which;
+  if (hasTemplate) {
+    const tpl = await fetch(`/api/clone/voices`).then((r) => r.json()).catch(() => []);
+    const me = (tpl || []).find((v) => v.name === name);
+    if (me) el.cloneText.value = me.text;
   }
+  // Satzliste: „Weiter“-Knopf nennt, ob neu gebaut wird
+  $("clone-sents-build").textContent = hasTemplate && withSentences ? "Vorlage neu bauen →" : "Weiter: Vorlage bauen →";
+
+  // ④ Varianten
+  const step4 = $("clone-step4");
+  step4.classList.toggle("hidden", !hasTemplate);
+  if (data && data.variant_model) $("clone-var-model").textContent = data.variant_model;
+  if (step4.dataset.name !== name) {  // je Stimme: Zielsprache = Gegensprache zur Quelle
+    step4.dataset.name = name;
+    setVarLang(withSentences && (sentInfo.language || "de") === "de" ? "en" : "de");
+    step4.open = vars.length > 0;
+  }
+  $("clone-step4-state").textContent = varActive ? "– Variante aktiv" : vars.length ? `– ${vars.length} Varianten` : "";
+  $("clone-restore").classList.toggle("hidden", !(withSentences && sentInfo.backup && varActive));
+  const ul = $("clone-vars");
+  ul.innerHTML = "";
+  for (const c of vars) ul.append(candItem(name, c, chosen, true));
+}
+
+function candItem(name, c, chosen, isVar) {
+  const li = document.createElement("li");
+  const play = document.createElement("button");
+  play.type = "button";
+  play.textContent = "▶";
+  play.title = "Anhören";
+  play.addEventListener("click", () => {
+    if (candPlaying === play) { candAudio.pause(); setCandPlaying(null); return; }
+    for (const x of document.querySelectorAll(".clone-list li.listening")) x.classList.remove("listening");
+    li.classList.add("listening");
+    candAudio.src = `/api/clone/candidates/${encodeURIComponent(name)}/${c.idx}.wav?t=${Date.now()}`;
+    candAudio.play().then(() => setCandPlaying(play)).catch((e) => showError("Abspielen nicht möglich: " + e));
+  });
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  if (isVar) {
+    const temp = c.temp ? `Temperatur ${String(c.temp).replace(".", ",")}` : "ältere Variante";
+    meta.innerHTML = "";
+    const tag = document.createElement("span");
+    tag.className = "var-temp-tag";
+    tag.textContent = `${c.english ? "EN" : "DE"} · ${temp}`;
+    meta.append(tag, ` · ${fmtSec(c.seconds)} · ${c.text}`);
+  } else {
+    meta.textContent = `${c.idx || "Vorlage"}${c.speaker ? " · " + c.speaker : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
+  }
+  meta.title = c.text;
+  const active = chosen === c.idx;
+  if (active) li.classList.add("chosen");
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.textContent = active ? "✓ aktiv" : isVar ? "Übernehmen" : "Diesen nehmen";
+  pick.disabled = active;
+  pick.addEventListener("click", async () => {
+    pick.disabled = true;
+    const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${c.idx}`, { method: "POST" });
+    if (!res.ok) {
+      const b = await res.json().catch(() => ({}));
+      showError(b.detail || "Übernehmen fehlgeschlagen");
+      pick.disabled = false;
+      return;
+    }
+    const r = await res.json();
+    hideError();
+    el.cloneText.value = r.text;
+    el.cloneResult.dataset.name = name;
+    statusSet("clone-used", isVar
+      ? `Stimme „${name}“: Variante ${c.english ? "EN" : "DE"}${c.temp ? " (Temperatur " + String(c.temp).replace(".", ",") + ")" : ""} übernommen`
+      : `Stimme „${name}“: Ausschnitt ${c.idx} übernommen (${fmtSec(c.seconds)})`);
+    loadCandidates(name);
+  });
+  li.append(play, meta, pick);
+  return li;
 }
 
 /* ------------------------------------------------------------------ Init */
@@ -1667,8 +1747,8 @@ async function loadCloneList() {
     // Ausschnitt nachträglich wechseln (falls beim Erstellen Kandidaten entstanden)
     const cands = document.createElement("button");
     cands.type = "button";
-    cands.textContent = "Ausschnitt";
-    cands.title = "Ausschnitte anhören und einen anderen übernehmen";
+    cands.textContent = "Bearbeiten";
+    cands.title = "Sätze/Ausschnitte, Vorlage prüfen und Varianten (Schritte ②–④)";
     cands.addEventListener("click", () => {
       el.cloneResult.dataset.name = v.name;
       el.cloneText.value = v.text;
