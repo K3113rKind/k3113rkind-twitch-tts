@@ -62,6 +62,8 @@ DEFAULTS: dict[str, Any] = {
     "warm_all": False,
     # in der Stimmenliste markierte Stimmen ("Markierte aufwärmen")
     "warm_voices": [],
+    # Ausgabesprache Qwen/ZONOS3: "de" oder "en" (Schalter oben in der Oberfläche)
+    "output_lang": "de",
     "standard_voice": "",
     # Aussprache-Liste: eine Regel pro Zeile, "Wort = so gesprochen"
     "pronunciations": "",
@@ -180,6 +182,8 @@ class ConfigStore:
                 value = max(1, min(3, int(value)))
             elif key == "warm_all":
                 value = bool(value)
+            elif key == "output_lang":
+                value = "en" if str(value).lower().startswith("en") else "de"
             elif key == "warm_voices":
                 if not isinstance(value, list):
                     continue

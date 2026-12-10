@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=55">
+<link rel="stylesheet" href="/static/style.css?v=57">
 </head>
 <body>
 <main class="panel">
   <header class="panel-head">
     <h1>K3113rkind<span class="accent">›</span>TTS</h1>
     <div class="status-line">
+      <div class="lang-switch" role="group" aria-label="Ausgabesprache" title="Ausgabesprache für Qwen und ZONOS3 (Kokoro und Pocket bleiben deutsch)">
+        <button type="button" data-lang="de">DE</button><button type="button" data-lang="en">EN</button>
+      </div>
       <span id="dot" class="dot"></span>
       <span id="status-text">Nicht verbunden</span>
     </div>
@@ -375,7 +378,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=77"></script>
+<script src="/static/app.js?v=78"></script>
 <script src="/static/youtube.js?v=11"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

@@ -191,6 +191,7 @@ def _worker_main(idx: int, inq, outq, share, engine_name: str = "qwen") -> None:
             samples = engine.synthesize(
                 args["text"], args["repo"], args.get("speaker"), args.get("ref_wav"),
                 args.get("ref_txt"), args.get("temperature"), args.get("instruct"),
+                args.get("lang", "de"),
             )
             outq.put((jid, True, (samples, time.perf_counter() - t1, load_s,
                                   engine.last_decode_s)))

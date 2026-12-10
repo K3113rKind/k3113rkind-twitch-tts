@@ -70,7 +70,7 @@ def last_word_ok(expected: str, heard: str) -> bool:
     return heard[-2:] == expected[-2:] and ratio >= 0.6
 
 
-def complete(samples, sr: int, text: str) -> bool | None:
+def complete(samples, sr: int, text: str, lang: str = "de") -> bool | None:
     """True = letztes Wort vollständig, False = fehlt/abgeschnitten, None =
     nicht prüfbar (aus, Zahl am Ende, zu kurz)."""
     exp = words(text)
@@ -93,7 +93,7 @@ def complete(samples, sr: int, text: str) -> bool | None:
     # etwas Stille dahinter: Whisper schneidet sonst selbst gern das Ende ab
     x = np.concatenate([x, np.zeros(8000, dtype=np.float32)])
     try:
-        segments, _ = model.transcribe(x, language="de", beam_size=1, vad_filter=False,
+        segments, _ = model.transcribe(x, language=lang, beam_size=1, vad_filter=False,
                                        condition_on_previous_text=False, without_timestamps=True)
         heard = words(" ".join(s.text for s in segments))
     except Exception as exc:
@@ -135,7 +135,7 @@ def _silence_gaps(x: np.ndarray, sr: int, min_gap_s: float = 0.08) -> list[tuple
     return gaps
 
 
-def cut_filler(samples, sr: int, text: str, filler: str) -> np.ndarray | None:
+def cut_filler(samples, sr: int, text: str, filler: str, lang: str = "de") -> np.ndarray | None:
     """Audio bis zum Ende des echten Satzes (ohne Füllsatz), oder None, wenn
     die Stelle nicht sicher zu finden ist. Bevorzugt Whisper-Wortzeiten,
     sonst die letzte Pause vor dem Füllsatz."""
@@ -158,7 +158,7 @@ def cut_filler(samples, sr: int, text: str, filler: str) -> np.ndarray | None:
             m = int(len(y) * 16000 / sr)
             y = np.interp(np.linspace(0, len(y) - 1, m), np.arange(len(y)), y).astype(np.float32)
         try:
-            segs, _ = model.transcribe(np.concatenate([y, np.zeros(8000, np.float32)]), language="de",
+            segs, _ = model.transcribe(np.concatenate([y, np.zeros(8000, np.float32)]), language=lang,
                                        beam_size=1, vad_filter=False, word_timestamps=True,
                                        condition_on_previous_text=False)
             heard = [(words(w.word), w.start, w.end) for s in segs for w in (s.words or [])]

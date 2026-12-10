@@ -271,6 +271,22 @@ def _low(fn, *args, **kwargs):
     return with_priority((time.monotonic() + 86400, 0), fn, *args, **kwargs)
 
 
+# Ausgabesprache (Schalter DE/EN oben in der Oberfläche): gilt für Qwen und
+# ZONOS3; Kokoro und Pocket haben hier nur deutsche Modelle. Im Hauptprozess
+# gesetzt und je Auftrag an die Rechenprozesse mitgegeben.
+OUTPUT = {"lang": "de"}
+QWEN_LANG_NAMES = {"de": "German", "en": "English"}
+QWEN_FILLER_EN = " All right."
+
+
+def output_lang() -> str:
+    return OUTPUT["lang"]
+
+
+def set_output_lang(lang: str) -> None:
+    OUTPUT["lang"] = lang if lang in QWEN_LANG_NAMES else "de"
+
+
 def _qwen_text(chunk: str) -> str:
     chunk = chunk.rstrip()
     if not chunk:
@@ -596,7 +612,8 @@ class QwenEngine:
 
     def synthesize(self, text: str, repo_id: str, speaker: str | None = None,
                    ref_wav: str | None = None, ref_txt: str | None = None,
-                   temperature: float | None = None, instruct: str | None = None):
+                   temperature: float | None = None, instruct: str | None = None,
+                   lang: str = "de"):
         import numpy as np
         import torch
 
@@ -611,7 +628,8 @@ class QwenEngine:
                 trim = 0
                 prompt = None
                 # mit Füllsatz: das echte letzte Wort liegt nicht mehr am Ende
-                qtext = _qwen_text(chunk) + (QWEN_FILLER if QWEN_FILLER else "")
+                filler = (QWEN_FILLER_EN if lang == "en" else QWEN_FILLER) if QWEN_FILLER else ""
+                qtext = _qwen_text(chunk) + filler
                 if ref_wav:
                     prompt = self._clone_prompt(ref_wav, ref_txt)
                     ref_code = getattr(prompt[0], "ref_code", None) if prompt else None
@@ -619,7 +637,7 @@ class QwenEngine:
                     if QWEN_REF_DECODE_S > 0 and ref_code is not None:
                         trim = max(0, int(ref_code.shape[0]) - keep)
                     gen = lambda: self._model.generate_voice_clone(  # noqa: E731
-                        text=qtext, language="German",
+                        text=qtext, language=QWEN_LANG_NAMES.get(lang, "German"),
                         voice_clone_prompt=prompt,
                         non_streaming_mode=QWEN_CLONE_NONSTREAM,
                         max_new_tokens=_qwen_token_budget(qtext),
@@ -627,7 +645,7 @@ class QwenEngine:
                     )
                 else:
                     gen = lambda: self._model.generate_custom_voice(  # noqa: E731
-                        text=qtext, language="German", speaker=speaker,
+                        text=qtext, language=QWEN_LANG_NAMES.get(lang, "German"), speaker=speaker,
                         max_new_tokens=_qwen_token_budget(qtext),
                         temperature=temperature,
                         instruct=instruct or None,
@@ -673,10 +691,10 @@ class QwenEngine:
                 # Füllzeichen hinter dem Satzende und/oder anderem Startwert –
                 # und den ersten vollständigen Versuch nehmen.
                 filler_done = False
-                if QWEN_FILLER and os.environ.get("QWEN_FILLER_KEEP") == "1":
+                if filler and os.environ.get("QWEN_FILLER_KEEP") == "1":
                     filler_done = True  # Diagnose: Füllsatz drinlassen und mithören
-                elif QWEN_FILLER:
-                    cut = endcheck.cut_filler(wavs[0], int(sr), chunk, QWEN_FILLER)
+                elif filler:
+                    cut = endcheck.cut_filler(wavs[0], int(sr), chunk, filler, lang)
                     if cut is not None:
                         log.info("Abschnitt %d/%d: Füllsatz abgeschnitten (%.2f s -> %.2f s)",
                                  i, len(chunks), len(wavs[0]) / sr, len(cut) / sr)
@@ -694,7 +712,7 @@ class QwenEngine:
                         return False  # Kauderwelsch statt Ende, nie nehmen
                     # Spracherkennung entscheidet; nur ohne sie zählt der Pegel
                     # (ein lautes Ende ist durchs Ausblenden kein Problem mehr)
-                    res = endcheck.complete(w[0], int(r), chunk)
+                    res = endcheck.complete(w[0], int(r), chunk, lang)
                     if res is not None:
                         log.info("Satzende-Prüfung (Spracherkennung): %s",
                                  "vollständig" if res else "unvollständig")
@@ -819,6 +837,8 @@ class TTS:
         # "ende2": Ergebnisse vor der Prüfung auf abgehackte Enden verwerfen;
         # "ende3": Qwen-Ergebnisse vor dem EOS-Hold (abgeschnittene Wörter) verwerfen
         marker = f"ende9-f{QWEN_FILLER.strip()!r}-n{int(QWEN_CLONE_NONSTREAM)}-h{QWEN_EOS_HOLD}-a{int(endcheck.enabled())}-f{QWEN_FADE_MS:g}" if voices_mod.is_qwen(voice_key) else "ende2"
+        if output_lang() != "de" and not voices_mod.is_pocket(voice_key):
+            marker += "-" + output_lang()  # englisch gesprochen = eigener Eintrag
         return (voice_key, ref_stamp, QWEN_SEED, QWEN_REF_DECODE_S, temperature, instruct, text, marker)
 
     def _cached_path(self, voice_key: str) -> bool:
@@ -831,7 +851,8 @@ class TTS:
         """Liegt für diesen Text schon fertiges Audio bereit (Gruppe oder Cache)?"""
         from . import pronounce
 
-        text = pronounce.apply(text)  # gleicher Schlüssel wie in synthesize()
+        if output_lang() == "de":  # Aussprache-Liste ist für deutsches Vorlesen
+            text = pronounce.apply(text)  # gleicher Schlüssel wie in synthesize()
         spec = voices_mod.VOICES.get(voice_key)
         if spec is None or not self._cached_path(voice_key):
             return False
@@ -872,7 +893,7 @@ class TTS:
         pool = self.pool_for(spec["engine"])
         samples, compute_s, load_s, _dec, sr = pool.submit(dict(
             text=text, ref_wav=spec.get("ref_wav"), ref_txt=spec.get("ref_txt"),
-            ref_codes=spec.get("ref_codes"), speaker_id=spec.get("speaker_id")))
+            ref_codes=spec.get("ref_codes"), speaker_id=spec.get("speaker_id"), lang=output_lang()))
         samples = _resample(samples, sr, SAMPLE_RATE)
         if len(samples) == 0:
             raise ValueError("Kein Audio erzeugt.")
@@ -897,12 +918,12 @@ class TTS:
             samples, compute_s, load_s, decode_s = self._pools["qwen"].submit(dict(
                 repo=spec["model"], speaker=spec.get("speaker"), ref_wav=spec.get("ref_wav"),
                 ref_txt=spec.get("ref_txt"), temperature=temperature, instruct=instruct,
-                text=text,
+                text=text, lang=output_lang(),
             ))
         else:
             samples = self._qwen.synthesize(
                 text, spec["model"], spec.get("speaker"),
-                spec.get("ref_wav"), spec.get("ref_txt"), temperature, instruct,
+                spec.get("ref_wav"), spec.get("ref_txt"), temperature, instruct, output_lang(),
             )
             compute_s, load_s, decode_s = (time.perf_counter() - t0, t0 - t_load,
                                            self._qwen.last_decode_s)
@@ -921,7 +942,8 @@ class TTS:
         oder wartet, bis es fertig ist."""
         from . import pronounce
 
-        text = pronounce.apply(text)  # gleicher Schlüssel wie in synthesize()
+        if output_lang() == "de":  # Aussprache-Liste ist für deutsches Vorlesen
+            text = pronounce.apply(text)  # gleicher Schlüssel wie in synthesize()
         if voice_key not in voices_mod.VOICES or not self._cached_path(voice_key):
             return False
         spec = voices_mod.VOICES[voice_key]
@@ -1391,7 +1413,8 @@ class TTS:
                    instruct: str | None = None, cache: bool = True) -> SynthesisResult:
         from . import pronounce
 
-        text = pronounce.apply(text)  # Aussprache-Liste – für alle Engines und Wege
+        if output_lang() == "de":
+            text = pronounce.apply(text)  # Aussprache-Liste – für alle Engines und Wege
         if voice_key.startswith("klon-"):
             voices_mod.sync_clone_voices()
         if voice_key not in voices_mod.VOICES:

@@ -86,9 +86,9 @@ class ZonosEngine:
             self._ids[key] = res["id"]
         return self._ids[key]
 
-    def _generate(self, text: str, speaker_id: str) -> bytes:
+    def _generate(self, text: str, speaker_id: str, lang: str = "de") -> bytes:
         return self._req("POST", "/v2/generate", {
-            "text": text, "language": "de", "stream": False, "format": "wav",
+            "text": text, "language": "en_us" if lang == "en" else "de", "stream": False, "format": "wav",
             "seed": self.seed, "speaker_embedding_id": speaker_id, "speaker_mode": self.mode})
 
     def forget(self, job: dict) -> None:
@@ -106,14 +106,14 @@ class ZonosEngine:
         if job.get("ref_wav"):
             sid = self._speaker(job["ref_wav"])
             try:
-                raw = self._generate(job["text"], sid)
+                raw = self._generate(job["text"], sid, job.get("lang", "de"))
             except urllib.error.HTTPError as exc:
                 if exc.code not in (400, 404):
                     raise
                 # Dienst neu gestartet -> Stimme ist dort vergessen
-                raw = self._generate(job["text"], self._speaker(job["ref_wav"], fresh=True))
+                raw = self._generate(job["text"], self._speaker(job["ref_wav"], fresh=True), job.get("lang", "de"))
         else:
-            raw = self._generate(job["text"], job["speaker_id"])
+            raw = self._generate(job["text"], job["speaker_id"], job.get("lang", "de"))
         with wave.open(io.BytesIO(raw)) as w:
             sr = w.getframerate()
             pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")

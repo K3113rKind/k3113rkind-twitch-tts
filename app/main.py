@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import pronounce
+from . import tts as tts_module
 from . import voices as voices_module
 from .config import ConfigStore
 from .player import PAUSE_BETWEEN_CHUNKS_S, Broadcaster, ChatSpeaker
@@ -132,6 +133,7 @@ def _status() -> dict:
         "channel": twitch.channel if twitch else None,
         "loading": state["loading"],
         "warming": tts.warming,
+        "output_lang": tts_module.output_lang(),
         "warm_paused": getattr(tts, "warm_paused", False),
         "warming_voice": (display_name(tts.warming_voice, config.get("voice_labels"))
                           if tts.warming and tts.warming_voice in VOICES else ""),
@@ -199,6 +201,16 @@ async def unload_voice(body: dict):
     for key in keys:
         n += await asyncio.to_thread(tts.unload_voice, key)
     return {"ok": True, "voices": len(keys), "processes": n}
+
+
+@app.post("/api/output_lang")
+async def set_output_lang(body: dict):
+    """Schalter DE/EN: Qwen und ZONOS3 sprechen deutsch oder englisch."""
+    lang = "en" if str(body.get("lang", "")).lower().startswith("en") else "de"
+    config.update({"output_lang": lang})
+    tts_module.set_output_lang(lang)
+    await broadcaster.send({"type": "status", **_status()})
+    return {"ok": True, "lang": lang}
 
 
 @app.post("/api/standard_voice")
@@ -373,6 +385,15 @@ async def last_audio():
                     headers={"Content-Disposition": 'attachment; filename="letzte-ausgabe.wav"'})
 
 
+def _preview(voice: str) -> str:
+    """Testsatz in der Ausgabesprache (Englisch nur, wo die Engine es kann)."""
+    from .voices import PREVIEW_TEXT
+
+    if tts_module.output_lang() == "en" and (is_qwen(voice) or is_ext(voice)):
+        return PREVIEW_TEXT["en"]
+    return preview_text(voice)
+
+
 @app.post("/api/preview")
 async def preview(request: Request):
     """Hörprobe: fester Satz mit der eingestellten Stimme (oder {"voice": …}
@@ -392,8 +413,8 @@ async def preview(request: Request):
     if asked:
         if not is_available(voice):
             raise HTTPException(400, "Diese Stimme ist gerade nicht verfügbar.")
-        return await say({"text": preview_text(voice), "voice": voice, "nocache": True})
-    return await say({"text": preview_text(voice), "nocache": True})
+        return await say({"text": _preview(voice), "voice": voice, "nocache": True})
+    return await say({"text": _preview(voice), "nocache": True})
 
 
 # ------------------------------------------------- Stimmenübersicht
@@ -979,6 +1000,7 @@ async def warmup_on_start():
     asyncio.create_task(_friends_cleanup_loop())
     asyncio.create_task(ratings_mod.sync_loop(ratings, _ratings_peer))
     tts.set_keep_models(config.get("warm_models") or 2, bool(config.get("warm_all")))
+    tts_module.set_output_lang(config.get("output_lang") or "de")
     if os.environ.get("QWEN_WARMUP", "1") == "0":
         return
     asyncio.create_task(asyncio.to_thread(_warm_defaults, True))

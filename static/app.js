@@ -391,6 +391,24 @@ function setPaused(p) {
 }
 
 // Aufwärmen im Aktivitätsfenster: Beginn und Ende als eine Zeile
+// Schalter DE/EN oben: Ausgabesprache für Qwen und ZONOS3
+function showLang(lang) {
+  for (const b of document.querySelectorAll(".lang-switch button")) {
+    b.classList.toggle("on", b.dataset.lang === lang);
+  }
+}
+for (const b of document.querySelectorAll(".lang-switch button")) {
+  b.addEventListener("click", async () => {
+    showLang(b.dataset.lang);
+    const res = await fetch("/api/output_lang", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: b.dataset.lang }),
+    }).catch(() => null);
+    if (res && res.ok) statusSet("lang:" + Date.now(), b.dataset.lang === "en"
+      ? "Ausgabe jetzt Englisch (Qwen, ZONOS3)" : "Ausgabe jetzt Deutsch");
+    else showError("Umschalten der Sprache fehlgeschlagen.");
+  });
+}
+
 let warmingLine = null;  // {key, name, since}
 let warmPauseKey = null;
 function showWarming(s) {
@@ -419,6 +437,7 @@ function applyStatus(s) {
     ? `Verbunden mit #${s.channel}`
     : s.running ? "Verbinde …" : "Nicht verbunden";
   showWarming(s);
+  if (s.output_lang) showLang(s.output_lang);
   el.startstop.textContent = s.running ? "Vorlesen stoppen" : "Vorlesen starten";
   el.startstop.classList.toggle("running", s.running);
   running = s.running;
