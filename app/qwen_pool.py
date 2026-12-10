@@ -533,6 +533,9 @@ class QwenPool:
         """Blockierend (im Thread aufrufen): wartet auf einen freien Prozess,
         rechnet dort und liefert (samples, Rechenzeit, Ladezeit, Decoder)."""
         self.start()
+        # Aufwärmen: abbrechbar, solange der Auftrag noch wartet (Event, nicht
+        # an den Rechenprozess weitergeben)
+        cancel = args.pop("_cancel", None)
         allowed = {worker} if worker is not None else self._allowed(args.get("repo"))
         prio = PRIORITY.get()
         with self._cond:
@@ -547,15 +550,19 @@ class QwenPool:
                 deadline = time.monotonic() + SUBMIT_GRACE_S
                 while (left := deadline - time.monotonic()) > 0 and not self._closed:
                     self._cond.wait(left)
+                    if cancel is not None and cancel.is_set():
+                        return None
                 # Feste Reihenfolge: dran ist der wartende Auftrag mit der
                 # kleinsten Priorität, für den gerade ein passender Prozess frei ist
                 while True:
                     if self._closed:
                         raise RuntimeError("Rechenprozesse werden neu gestartet")
+                    if cancel is not None and cancel.is_set():
+                        return None  # finally räumt die Warteliste auf
                     servable = [w for w in self._waiting if self._idle & w[2]]
                     if servable and min(servable) is me:
                         break
-                    self._cond.wait()
+                    self._cond.wait(0.5 if cancel is not None else None)
             finally:
                 self._waiting.remove(me)
                 self._cond.notify_all()

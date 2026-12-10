@@ -1307,9 +1307,17 @@ async def clone_germanize(name: str, lang: str = "de", model: str | None = None)
             clone_job["error"] = str(exc)
         finally:
             clone_job["running"] = False
+            if paused_warm:  # unterbrochenes Aufwärmen der gewählten Stimme nachholen
+                asyncio.create_task(_warm_selected(config.get("voice")))
 
     clone_job.update(running=True, name=name, error=None, last_line=None)
     clone_job["log"].clear()
+    # Laufendes Aufwärmen stoppen: es konkurriert um dieselben Rechenprozesse,
+    # und 0.6B-Aufwärmen + 1.7B-Varianten luden die Modelle ständig gegenseitig um
+    paused_warm = bool(tts.warming or _warm_bg_lock.locked())
+    if paused_warm:
+        tts.warm_cancel.set()
+        clone_job["log"].append("Aufwärmen pausiert – wird nach den Varianten nachgeholt")
     asyncio.create_task(run())
     return _clone_status()
 

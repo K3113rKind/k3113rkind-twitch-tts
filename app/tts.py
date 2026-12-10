@@ -1234,13 +1234,17 @@ class TTS:
         return self._pool.workers if self.pool_active else 1
 
     warming = False
-    # „Aufwärmen abbrechen“: stoppt das Aufwärmen im Hintergrund (Neustart,
-    # Häkchen, Übernehmen). Laufende Einzelaufträge rechnen noch zu Ende.
+    # „Aufwärmen abbrechen“: stoppt jedes Aufwärmen – noch wartende Aufträge
+    # fallen sofort weg, gerade rechnende laufen noch zu Ende.
     warm_cancel = threading.Event()
 
     def _bg_submit(self, background: bool, fn, *args, **kwargs):
-        if background and self.warm_cancel.is_set():
+        if self.warm_cancel.is_set():
             return None  # abgebrochen: diesen Prozess nicht mehr aufwärmen
+        from .qwen_pool import QwenPool
+
+        if args and isinstance(args[0], dict) and isinstance(getattr(fn, "__self__", None), QwenPool):
+            args[0]["_cancel"] = self.warm_cancel
         return _low(fn, *args, **kwargs)
     warming_voice = ""
 
@@ -1248,6 +1252,8 @@ class TTS:
         """Nach dem Start: Qwen-Modell laden und auf der GPU mit ein paar
         Probesätzen verschiedener Länge aufwärmen (torch.compile kompiliert
         dabei), damit der erste echte Satz nicht warten muss."""
+        if not background:
+            self.warm_cancel.clear()  # neuer, ausdrücklicher Auftrag
         # Reihenfolge wichtig: is_available liest eigene Stimmen erst ein –
         # vorher kennt is_qwen "klon-…"-Schlüssel noch nicht (KeyError, das
         # Aufwärmen fiel dadurch stillschweigend aus).
