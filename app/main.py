@@ -1234,13 +1234,28 @@ async def _clone_germanize(name: str, lang: str = "de", model: str | None = None
     size = "1.7b" if voice.startswith("klon-1.7b-") else "0.6b"
     folder = _cand_dir(name)
     folder.mkdir(parents=True, exist_ok=True)
-    text = _germanize_texts(1, lang)[0]
+    # Text der gebauten Vorlage, wenn sie schon in der Zielsprache ist – so
+    # lassen sich Varianten direkt mit der Vorlage vergleichen; sonst Übungstext
+    text, from_tpl = "", False
+    try:
+        meta = _sent_meta(name)
+    except HTTPException:
+        meta = None
+    if meta and meta.get("language", "de") == lang:
+        src = _sent_dir(name) / "gebaut.txt"
+        if not src.is_file():
+            src = ref_dir() / f"{name}.txt"
+        text = src.read_text(encoding="utf-8").strip() if src.is_file() else ""
+        from_tpl = bool(text)
+    if not text:
+        text = _germanize_texts(1, lang)[0]
     temps = VARIANT_TEMPS[:GERMANIZE_COUNT]
     texts = [text] * len(temps)  # gleicher Text: Unterschiede kommen nur von der Temperatur
     first = max([int(p.stem) for p in folder.glob("*.wav") if p.stem.isdigit()] or [0]) + 1
     word, tag = LANG_WORD[lang]
     clone_job["log"].append(f"Erzeuge {len(texts)} {word} Varianten mit {VOICES[voice]['label']} "
-                            f"(Temperatur {temps[0]:g}–{temps[-1]:g}, gleicher Text)".replace(".", ",")
+                            f"(Temperatur {temps[0]:g}–{temps[-1]:g}, ".replace(".", ",")
+                            + ("Text der Vorlage)" if from_tpl else "Übungstext – Vorlage ist in anderer Sprache)")
                             + " – danach die beste übernehmen …")
     base = time.monotonic() + 3600  # Chat/Testtexte gehen vor
     done = 0
