@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=70">
+<link rel="stylesheet" href="/static/style.css?v=71">
 </head>
 <body>
 <main class="panel">
@@ -156,7 +156,7 @@
   </details>
   <details class="group fold" id="fold-play">
     <summary>Wiedergabe</summary>
-    <p class="hint">Lautstärke, Tempo und Klang – gilt für Chat, Text und YouTube.</p>
+    <p class="hint">Lautstärke, Tempo und Klang – gilt für Chat, Text und YouTube. Änderungen greifen nach „Übernehmen“ ab dem nächsten Satz.</p>
     <label class="hidden" id="style-row">Sprechstil <span class="muted">(nur Qwen-Preset-Stimmen)</span>
       <select id="qwen_style">
         <option value="neutral">neutral</option>
@@ -175,7 +175,7 @@
     <label class="hidden" id="temperature-row">Betonung <output id="temperature-val">0.90</output>
       <input id="qwen_temperature" type="range" min="0.3" max="1.8" step="0.05" value="0.9">
       <span class="slider-ends"><span>gleichmäßig, nah an der Vorlage</span><span>lebendig, wilder</span></span>
-      <span class="muted">Nur Qwen-Stimmen. Gilt ab dem nächsten Satz, auch für Twitch. Standard 0.90.</span>
+      <span class="muted">Nur Qwen-Stimmen. Standard 0.90.</span>
     </label>
     <label>Lautstärke <output id="volume-val">100&nbsp;%</output>
       <input id="volume" type="range" min="0" max="2" step="0.05" value="1">
@@ -207,6 +207,11 @@
       und niedrig genug, dass du nichts hörst. 0 schaltet ihn ab. Gilt für alle
       verbundenen Geräte.</span>
     </label>
+    <div class="actions play-actions">
+      <button id="play-apply" type="button" class="btn-primary" disabled>Übernehmen</button>
+      <button id="play-discard" type="button" class="btn-secondary" disabled>Verwerfen</button>
+      <span id="play-state" class="muted"></span>
+    </div>
   </details>
   <details class="group fold" id="fold-chat">
     <summary>Chatverhalten</summary>
@@ -418,7 +423,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=99"></script>
+<script src="/static/app.js?v=100"></script>
 <script src="/static/youtube.js?v=12"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

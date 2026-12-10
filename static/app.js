@@ -718,8 +718,8 @@ function showPerf(p) {
 /* ------------------------------------------------------- Konfiguration */
 let saveTimer = null;
 
-function collectConfig() {
-  return {
+function collectConfig(raw = false) {
+  const c = {
     channel: cleanChannel(el.channel.value),
     voice: el.voice.value,
     volume: parseFloat(el.volume.value),
@@ -747,20 +747,69 @@ function collectConfig() {
     qwen_tempo: el.tempo.value,
     qwen_style_custom: el.styleCustom.value,
   };
+  // Wiedergabe noch nicht übernommen: gespeicherte Werte mitschicken
+  if (!raw && playDirty && playSaved) for (const k of PLAY_KEYS) c[k] = playSaved[k];
+  return c;
 }
 
-function saveConfig() {
+// Wiedergabe: Änderungen erst mit „Übernehmen“ speichern (klar, wann sie greifen)
+const PLAY_KEYS = ["volume", "speed", "qwen_temperature", "qwen_style", "qwen_style_custom", "qwen_tempo",
+                   "loudness_norm", "keep_speakers_awake", "keepalive_level"];
+let playSaved = null;
+let playDirty = false;
+function playUI() {
+  const c = collectConfig(true);
+  return Object.fromEntries(PLAY_KEYS.map((k) => [k, c[k]]));
+}
+function setPlayUI(v) {
+  el.volume.value = v.volume;
+  el.speed.value = v.speed;
+  el.temperature.value = v.qwen_temperature ?? 0.9;
+  el.style.value = v.qwen_style || "neutral";
+  el.styleCustom.value = v.qwen_style_custom || "";
+  el.tempo.value = v.qwen_tempo || "auto";
+  el.loudness.checked = v.loudness_norm !== false;
+  el.keepAwake.checked = !!v.keep_speakers_awake;
+  el.keepaliveLevel.value = v.keepalive_level;
+  updateTemperatureRow();
+  updateSliderLabels();
+  updateKeepaliveLabel();
+}
+function markPlayDirty() {
+  playDirty = !!playSaved && PLAY_KEYS.some((k) => String(playUI()[k]) !== String(playSaved[k]));
+  $("play-apply").disabled = !playDirty;
+  $("play-discard").disabled = !playDirty;
+  $("play-state").textContent = playDirty ? "Geändert – noch nicht übernommen" : "";
+  $("play-state").classList.toggle("warn", playDirty);
+}
+$("play-apply").addEventListener("click", () => {
+  playSaved = playUI();
+  playDirty = false;
+  saveConfig(true);
+  markPlayDirty();
+  $("play-state").textContent = "✓ Übernommen – gilt ab dem nächsten Satz";
+  statusSet("play:" + Date.now(), "Wiedergabe-Einstellungen übernommen (gilt ab dem nächsten Satz)");
+});
+$("play-discard").addEventListener("click", () => {
+  if (playSaved) setPlayUI(playSaved);
+  markPlayDirty();
+});
+
+function saveConfig(now = false) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
+    const body = collectConfig();
     await fetch("/api/config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(collectConfig()),
+      body: JSON.stringify(body),
     });
-  }, 300);
+  }, now === true ? 0 : 300);
 }
 
+let pendingPlay = null;
 function applyConfig(c) {
+  pendingPlay = playDirty ? playUI() : null;
   fillShareInfo(c);
   el.channel.value = c.channel;
   el.voice.dataset.selected = c.voice;
@@ -801,6 +850,13 @@ function applyConfig(c) {
   updateTemperatureRow();
   updateSliderLabels();
   updateKeepaliveLabel();
+  // gespeicherter Stand = was die Regler nach dem Laden zeigen
+  const fresh = playDirty ? null : playUI();
+  if (playDirty && pendingPlay) {  // eigene, nicht übernommene Änderungen behalten
+    playSaved = playUI();
+    setPlayUI(pendingPlay);
+  } else playSaved = fresh;
+  markPlayDirty();
 }
 
 function updateKeepaliveLabel() {
@@ -808,7 +864,7 @@ function updateKeepaliveLabel() {
   el.keepaliveVal.textContent = v === 0 ? "aus" : v.toFixed(3);
 }
 
-el.keepaliveLevel.addEventListener("input", () => { updateKeepaliveLabel(); saveConfig(); });
+el.keepaliveLevel.addEventListener("input", () => { updateKeepaliveLabel(); markPlayDirty(); });
 
 function updateSliderLabels() {
   el.volumeVal.textContent = Math.round(parseFloat(el.volume.value) * 100) + " %";
@@ -818,7 +874,7 @@ function updateSliderLabels() {
 
 /* ---------------------------------------------------------------- Events */
 for (const input of [el.channel, el.voice, el.readUser, el.usernameStyle, el.readEmotes,
-                     el.readMentions, el.readSmileys, el.keepAwake, el.loudness, el.chatLlm, el.poolChat, el.poolYt, el.cooldown, el.queueLimit, el.blocklist]) {
+                     el.readMentions, el.readSmileys, el.chatLlm, el.poolChat, el.poolYt, el.cooldown, el.queueLimit, el.blocklist]) {
   input.addEventListener("change", saveConfig);
 }
 el.voice.addEventListener("change", () => {
@@ -826,9 +882,11 @@ el.voice.addEventListener("change", () => {
   updateTemperatureRow();
   // Aufgewärmt wird erst bei „Wechseln“ (nicht schon beim Durchblättern der Liste)
 });
-el.style.addEventListener("change", () => { updateTemperatureRow(); saveConfig(); });
-el.tempo.addEventListener("change", saveConfig);
-el.styleCustom.addEventListener("change", saveConfig);
+el.style.addEventListener("change", () => { updateTemperatureRow(); markPlayDirty(); });
+el.tempo.addEventListener("change", markPlayDirty);
+el.styleCustom.addEventListener("input", markPlayDirty);
+el.keepAwake.addEventListener("change", markPlayDirty);
+el.loudness.addEventListener("change", markPlayDirty);
 
 // Ganzen Twitch-Link einfügen können: https://www.twitch.tv/name -> name
 function cleanChannel(v) {
@@ -842,7 +900,7 @@ el.channel.addEventListener("input", () => {
 });
 el.channel.addEventListener("change", setMediaSession);
 for (const slider of [el.volume, el.speed, el.temperature]) {
-  slider.addEventListener("input", () => { updateSliderLabels(); saveConfig(); });
+  slider.addEventListener("input", () => { updateSliderLabels(); markPlayDirty(); });
 }
 
 el.skip.addEventListener("click", () => fetch("/api/skip", { method: "POST" }));

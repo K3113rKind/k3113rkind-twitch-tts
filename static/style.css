@@ -637,3 +637,7 @@ details.fold-step > summary { cursor: pointer; font-weight: 600; padding: 0.3rem
 .clone-list-head h3 { margin: 0; }
 .clone-list-head button { flex: none; width: auto; }
 .var-model button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.play-actions { align-items: center; flex-wrap: wrap; }
+.play-actions button { width: auto; flex: none; }
+#play-state.warn { color: var(--warn, #e3b341); }
