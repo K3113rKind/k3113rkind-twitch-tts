@@ -327,14 +327,9 @@
       <button id="clone-rec" type="button" class="btn-secondary">🎙 Aufnahme (12 Sek.)</button>
       <span id="clone-rec-info" class="muted">Mikrofon des Geräts – wird direkt als neue Stimme „aufnahmeNN“ erstellt</span>
     </div>
-    <div class="cols">
-      <label>Name der Stimme <span class="req">*</span>
-        <input id="clone-name" type="text" placeholder="z. B. candy" maxlength="40" autocomplete="off" spellcheck="false" required>
-      </label>
-      <label>Länge der Vorlage (Sek.)
-        <input id="clone-seconds" type="number" min="5" max="30" step="1" value="20">
-      </label>
-    </div>
+    <label>Name der Stimme <span class="req">*</span>
+      <input id="clone-name" type="text" placeholder="z. B. candy" maxlength="40" autocomplete="off" spellcheck="false" required>
+    </label>
     <label class="check" title="Für Lieder: Hauptstimme zusätzlich von Chor/Begleitgesang trennen, Hall immer entfernen, gesprochene Stellen (Intro, Ansagen) in der Satzliste nach oben. Gesungene Vorlagen klingen im Chat leicht singend – gesprochene Stellen wählen, wenn es welche gibt.">
       <input id="clone-singing" type="checkbox"> ♪ Gesang-Modus <span class="muted">(Lied – Hauptstimme freistellen, dauert etwas länger)</span>
     </label>
@@ -415,7 +410,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=92"></script>
+<script src="/static/app.js?v=93"></script>
 <script src="/static/youtube.js?v=12"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

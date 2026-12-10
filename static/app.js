@@ -24,7 +24,7 @@ const el = {
   sayText: $("say-text"), sayBtn: $("say"), sayCancel: $("say-cancel"), sayHint: $("say-hint"),
   sayDelayed: $("say-delayed"), sayPrebuffer: $("say-prebuffer"),
   cloneUrl: $("clone-url"), cloneFile: $("clone-file"), cloneName: $("clone-name"),
-  cloneSeconds: $("clone-seconds"), cloneStart: $("clone-start"),
+  cloneStart: $("clone-start"),
   cloneList: $("clone-list"), cloneResult: $("clone-result"),
   cloneCandsBox: $("clone-cands-box"), cloneCands: $("clone-cands"), cloneText: $("clone-text"), cloneTextSave: $("clone-text-save"),
   tempo: $("qwen_tempo"), tempoRow: $("tempo-row"),
@@ -1231,7 +1231,6 @@ async function startClone(overwrite = false) {
   hideError();
   const form = new FormData();
   form.append("name", name);
-  form.append("seconds", el.cloneSeconds.value || "20");
   form.append("overwrite", overwrite ? "true" : "false");
   if (url) form.append("url", url); else form.append("file", file);
   form.append("start", document.getElementById("clone-tstart").value.trim());
