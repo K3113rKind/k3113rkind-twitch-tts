@@ -1090,7 +1090,7 @@ clone_job: dict = {"running": False, "name": None, "log": deque(maxlen=40),
 
 
 async def _run_clone(source: str, name: str, seconds: float, root: str, direct: bool = False,
-                     start: float | None = None, end: float | None = None, single: bool = False) -> None:
+                     start: float | None = None, end: float | None = None, singing: bool = False) -> None:
     """Pipeline als eigener Prozess (app/voice_clone.py); Ausgabe -> Job-Log.
     root: temporärer Ordner (Upload + Arbeitsdateien), wird danach gelöscht."""
     work = str(Path(root) / "arbeit")
@@ -1110,6 +1110,7 @@ async def _run_clone(source: str, name: str, seconds: float, root: str, direct: 
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-m", "app.voice_clone", "--quelle", source, "--name", name,
             "--sekunden", str(seconds), "--arbeit", work, *(["--direkt"] if direct else []),
+            *(["--gesang"] if singing and not direct else []),
             *(["--start", str(start)] if start is not None else []),
             *(["--ende", str(end)] if end is not None else []),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=env,
@@ -1262,7 +1263,7 @@ async def clone_start(
     url: str = Form(""),
     overwrite: bool = Form(False),
     direct: bool = Form(False),
-    single: bool = Form(False),
+    singing: bool = Form(False),
     start: str = Form(""),
     end: str = Form(""),
     file: UploadFile | None = File(None),
@@ -1302,7 +1303,7 @@ async def clone_start(
     clone_job["log"].clear()
     clone_job["log"].append("Gestartet …")
     asyncio.create_task(_run_clone(source, name, seconds, work, direct and bool(has_file), t_start, t_end,
-                                   single))
+                                   singing))
     return _clone_status()
 
 
@@ -1360,7 +1361,10 @@ async def clone_sentences(name: str):
         return {"name": name, "items": []}
     items = [{k: v for k, v in it.items() if k != "emb"} | {"similar_ok": bool(it.get("emb"))}
              for it in meta["items"]]
-    return {"name": meta["name"], "language": meta.get("language", "de"), "items": items}
+    if meta.get("singing"):  # Lied: gesprochene Stellen zuerst
+        items.sort(key=lambda it: (it.get("sung", 0) >= 0.5, it["start"]))
+    return {"name": meta["name"], "language": meta.get("language", "de"),
+            "singing": bool(meta.get("singing")), "items": items}
 
 
 @app.get("/api/clone/sentences/{name}/{idx}.wav")

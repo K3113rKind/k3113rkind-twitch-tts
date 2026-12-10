@@ -1201,6 +1201,7 @@ async function startClone(overwrite = false) {
   if (url) form.append("url", url); else form.append("file", file);
   form.append("start", document.getElementById("clone-tstart").value.trim());
   form.append("end", document.getElementById("clone-tend").value.trim());
+  form.append("singing", $("clone-singing").checked ? "true" : "false");
   el.cloneStart.disabled = true;
   el.cloneResult.classList.add("hidden");
   el.cloneResult.dataset.name = "";
@@ -1409,7 +1410,9 @@ function renderSentences() {
     meta.className = "meta sent-meta";
     const m = Math.floor(it.start / 60), sec = Math.floor(it.start % 60);
     meta.textContent = `${m}:${String(sec).padStart(2, "0")} · ${fmtSec(it.seconds)}`
-      + (it.score !== undefined ? ` · ≈ ${it.score.toFixed(2).replace(".", ",")}` : "");
+      + (it.score !== undefined ? ` · ≈ ${it.score.toFixed(2).replace(".", ",")}` : "")
+      + ((it.sung || 0) >= 0.5 ? " · ♪" : "");
+    if ((it.sung || 0) >= 0.5) meta.title = "Eher gesungen – klingt als Vorlage leicht singend";
     const txt = document.createElement("input");
     txt.type = "text";
     txt.className = "sent-text";

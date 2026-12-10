@@ -3,6 +3,9 @@
 Schritt 1 – Modell: BS-RoFormer (model_bs_roformer_ep_317_sdr_12.9755.ckpt) über
 python-audio-separator (MIT). Stimmen-SDR 12,9 – deutlich sauberer als
 Demucs htdemucs: weniger Musikreste, weniger verlorene Höhen/Zischlaute.
+Gesang (SEPARATOR_KARAOKE gesetzt): zwischendurch Hauptstimme von Chor/
+Hintergrundgesang trennen (Mel-Band-RoFormer-Karaoke aufr33/viperx, Stamm
+„Vocals“ = Hauptstimme, „Instrumental“ = Rest inkl. Begleitgesang).
 Schritt 2 – Raumhall entfernen (Mel-Band-RoFormer-Dereverb von anvuew), siehe
 DEREVERB unten. Eigene venv, weil audio-separator eigene Torch-/ONNX-Versionen mitbringt.
 Nur Standardbibliothek + audio_separator, keine Importe aus app/.
@@ -18,6 +21,8 @@ import sys
 MODEL = os.environ.get("SEPARATOR_MODEL", "model_bs_roformer_ep_317_sdr_12.9755.ckpt")
 # Zweiter Schritt: Raumhall aus der Stimme entfernen (Qwen kopiert ihn sonst
 # mit). Leer = aus. Schlägt er fehl, bleibt die Stimmspur ohne Enthallung.
+# Nur im Gesang-Modus gesetzt (app/voice_clone.py --gesang)
+KARAOKE = os.environ.get("SEPARATOR_KARAOKE", "")
 DEREVERB = os.environ.get("SEPARATOR_DEREVERB", "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt")
 
 
@@ -54,9 +59,37 @@ def main() -> None:
         sys.exit("audio-separator hat keine Stimmspur geliefert")
     vocals = files[0] if os.path.isabs(files[0]) else os.path.join(out_dir, files[0])
     shutil.move(vocals, dst)
+    if KARAOKE:
+        lead_vocals(dst, out_dir, model_dir)
     if DEREVERB:
         dereverb(dst, out_dir, model_dir)
     print(dst, flush=True)
+
+
+def lead_vocals(path: str, out_dir: str, model_dir: str) -> None:
+    """Nur die Hauptstimme behalten (Chor/Begleitgesang weg); ersetzt path nur bei Erfolg."""
+    from audio_separator.separator import Separator
+
+    import time
+
+    t0 = time.perf_counter()
+    try:
+        sep = Separator(output_dir=out_dir, model_file_dir=model_dir, output_single_stem="Vocals",
+                        output_format="WAV", mdxc_params=MDXC_PARAMS)
+        sep.load_model(model_filename=KARAOKE)
+        files = [f if os.path.isabs(f) else os.path.join(out_dir, f) for f in sep.separate(path)]
+    except Exception as exc:
+        print(f"Hauptstimme übersprungen: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        return
+    if not files:
+        print("Hauptstimme übersprungen: keine Spur geliefert", file=sys.stderr, flush=True)
+        return
+    shutil.move(files[0], path)
+    for f in files[1:]:
+        if os.path.exists(f):
+            os.remove(f)
+    print(f"Hauptstimme freigestellt in {time.perf_counter() - t0:.0f} s ({KARAOKE})",
+          file=sys.stderr, flush=True)
 
 
 def dereverb(path: str, out_dir: str, model_dir: str) -> None:

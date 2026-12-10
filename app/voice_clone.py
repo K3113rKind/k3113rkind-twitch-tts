@@ -141,7 +141,11 @@ SEPARATOR_PYTHON = os.environ.get("SEPARATOR_PYTHON", "/opt/separator/bin/python
 SEPARATOR_MODELS = os.environ.get("SEPARATOR_MODELS", "/hf/audio-separator")
 
 
-def separate(source: Path, work: Path) -> Path:
+KARAOKE_MODEL = os.environ.get("SEPARATOR_KARAOKE_MODEL",
+                               "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt")
+
+
+def separate(source: Path, work: Path, singing: bool = False) -> Path:
     """Stimme freistellen. Bevorzugt BS-RoFormer (eigene venv, siehe
     app/separate_worker.py), Rückfall auf Demucs htdemucs, falls die venv
     fehlt oder das Modell nicht geladen werden kann."""
@@ -155,11 +159,20 @@ def separate(source: Path, work: Path) -> Path:
         step("Stimme von Musik trennen (BS-RoFormer" + (", lade Modell einmalig herunter" if first else "")
              + ") …")
         worker = Path(__file__).with_name("separate_worker.py")
+        env = dict(os.environ)
+        if singing:
+            env["SEPARATOR_KARAOKE"] = KARAOKE_MODEL
+            if not env.get("SEPARATOR_DEREVERB", "x"):  # abgeschaltet? Gesang trotzdem enthallen
+                env["SEPARATOR_DEREVERB"] = "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"
+            step("Gesang-Modus: danach Hauptstimme von Chor/Begleitgesang trennen und Hall entfernen"
+                 + (" (lade Modell einmalig herunter)" if not (Path(SEPARATOR_MODELS) / KARAOKE_MODEL).is_file()
+                    else ""))
         res = subprocess.run([SEPARATOR_PYTHON, str(worker), str(stereo), str(vocals),
-                              SEPARATOR_MODELS], capture_output=True, text=True)
+                              SEPARATOR_MODELS], capture_output=True, text=True, env=env)
         if res.returncode == 0 and vocals.is_file():
             for line in res.stderr.splitlines():
-                if line.startswith(("Enthallt", "Enthallung übersprungen", "Getrennt in")):
+                if line.startswith(("Enthallt", "Enthallung übersprungen", "Getrennt in",
+                                    "Hauptstimme")):
                     step(line.strip()[:200])
             out = work / "stimme_komplett.wav"
             to_wav(vocals, out, 24000, 1)
@@ -409,7 +422,21 @@ def sentences_dir(name: str) -> Path:
     return ref_dir() / ".saetze" / name
 
 
-def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelope | None) -> dict:
+def sung_share(words) -> float:
+    """Wie „gesungen“ wirkt ein Satz (0–1)? Gesungen werden Silben gedehnt:
+    viele lange Wörter und wenige Wörter je Sekunde. Grobe Schätzung aus den
+    Whisper-Zeitstempeln – nur zum Sortieren, nicht zum Aussortieren."""
+    if not words:
+        return 0.0
+    dur = max(0.1, words[-1].end - words[0].start)
+    long_words = sum(1 for w in words if (w.end - w.start) >= 0.45) / len(words)
+    rate = len(words) / dur  # Sprechen ~2,5–4 Wörter/s, Gesang oft < 2
+    slow = min(1.0, max(0.0, (2.6 - rate) / 1.4))
+    return round(min(1.0, 0.6 * long_words / 0.4 + 0.4 * slow), 2)
+
+
+def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelope | None,
+                        singing: bool = False) -> dict:
     """Erkannte Sätze einzeln speichern (Hörprobe + Text) – die Vorlage stellt
     man danach selbst aus angehakten Sätzen zusammen. Höchstens MAX_SENTENCES,
     die besten nach Länge, sicherer Erkennung und sauberen Rändern; ganz
@@ -432,7 +459,8 @@ def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelop
         prob = sum(w.probability for w in words[u.i:u.j + 1]) / (u.j - u.i + 1)
         clean = env is None or (env.start_of(words, u.i) is not None and env.end_of(words, u.j) is not None)
         length = 1.0 - min(abs(u.dur - 5.0), 5.0) / 5.0  # 2,5–9 s am besten
-        return prob * 2 + length + (1.0 if clean else 0.0)
+        spoken = (1.0 - sung_share(words[u.i:u.j + 1])) * 2 if singing else 0.0
+        return prob * 2 + length + (1.0 if clean else 0.0) + spoken
 
     dropped = max(0, len(utts) - MAX_SENTENCES)
     utts = sorted(sorted(utts, key=score, reverse=True)[:MAX_SENTENCES], key=lambda u: u.start)
@@ -465,10 +493,11 @@ def build_sentence_list(vocals: Path, words, name: str, work: Path, env: Envelop
                 emb = None
         items.append({"idx": n, "start": round(a, 2), "end": round(b, 2),
                       "seconds": round(len(piece) / 24000, 1), "text": u.text, "emb": emb,
-                      "chosen": False})
-    meta = {"name": name, "language": transcribe.language, "items": items}
+                      "sung": sung_share(words[u.i:u.j + 1]), "chosen": False})
+    meta = {"name": name, "language": transcribe.language, "singing": singing, "items": items}
     (folder / "saetze.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     step(f"{len(items)} Sätze zur Auswahl" + (f" ({dropped} weitere weggelassen)" if dropped else "")
+         + (" – gesprochene Stellen stehen oben, ♪ = eher gesungen" if singing else "")
          + " – unten anhören, anhaken und „Vorlage bauen“")
     return {"name": name, "mode": "saetze", "sentences": len(items), "language": transcribe.language}
 
@@ -494,6 +523,8 @@ def main() -> None:
     ap.add_argument("--ende", type=float, default=None, help="Ausschnitt bis Sekunde")
     ap.add_argument("--direkt", action="store_true",
                     help="eigene Mikrofonaufnahme: keine Musik drin, nicht trennen/enthallen")
+    ap.add_argument("--gesang", action="store_true",
+                    help="Lied: Hauptstimme von Chor trennen, Hall entfernen, gesprochene Stellen bevorzugen")
     args = ap.parse_args()
 
     threads = int(os.environ.get("CLONE_THREADS", "0") or 0)
@@ -518,7 +549,7 @@ def main() -> None:
             vocals = work / "stimme_komplett.wav"
             to_wav(source, vocals, 24000, 1)
         else:
-            vocals = separate(source, work)
+            vocals = separate(source, work, args.gesang)
             describe(vocals, "Stimme")
         words = transcribe(vocals, work)
         if not words:
@@ -530,7 +561,7 @@ def main() -> None:
         if not args.direkt:
             # Link/Datei: Satzliste zum Selbst-Auswählen statt fertiger Vorlage
             ensure_models()  # der Stimm-Fingerabdruck steckt im Qwen-Base-Modell
-            result = build_sentence_list(vocals, words, args.name, work, env)
+            result = build_sentence_list(vocals, words, args.name, work, env, args.gesang)
             print("ERGEBNIS " + json.dumps(result, ensure_ascii=False), flush=True)
             return
         step("Beste Abschnitte wählen …")
