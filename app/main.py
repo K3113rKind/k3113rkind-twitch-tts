@@ -1185,7 +1185,7 @@ async def _run_clone(source: str, name: str, seconds: float, root: str, direct: 
 GERMANIZE_COUNT = 6         # so viele Varianten zur Auswahl
 # Je Variante eine andere Temperatur (gleicher Text): niedrig = glatt und
 # sicher, hoch = mehr Textur (Rauheit, Hauchen), aber mehr Ausreißer
-VARIANT_TEMPS = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+VARIANT_TEMPS = [0.6, 0.8, 1.0, 1.2, 1.4, 1.6]
 GERMANIZE_SENTENCES = 3     # Sätze je Vorlage (~10–15 s)
 
 

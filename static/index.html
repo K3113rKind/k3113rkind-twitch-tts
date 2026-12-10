@@ -173,7 +173,7 @@
       <input id="qwen_style_custom" class="hidden" type="text" maxlength="300" placeholder="z. B. Speak like an excited sports commentator (Englisch wirkt am besten)">
     </label>
     <label class="hidden" id="temperature-row">Betonung <output id="temperature-val">0.90</output>
-      <input id="qwen_temperature" type="range" min="0.3" max="1.2" step="0.05" value="0.9">
+      <input id="qwen_temperature" type="range" min="0.3" max="1.8" step="0.05" value="0.9">
       <span class="slider-ends"><span>gleichmäßig, nah an der Vorlage</span><span>lebendig, wilder</span></span>
       <span class="muted">Nur Qwen-Stimmen. Gilt ab dem nächsten Satz, auch für Twitch. Standard 0.90.</span>
     </label>
@@ -367,7 +367,7 @@
       </section>
       <details id="clone-step4" class="clone-step fold-step hidden">
         <summary><span class="step-no">④</span> Optional: Sprechweise verbessern <span id="clone-step4-state" class="muted"></span></summary>
-        <p class="hint">Gegen Akzent: Qwen spricht mit der Vorlage einen Übungstext in der Zielsprache – 6 Varianten mit steigender Temperatur (0,8 = glatt und sicher … 1,3 = mehr Rauheit/Hauchen, aber mehr Ausreißer). Die beste übernehmen. Kostet etwas Stimmcharakter; die gebaute Vorlage lässt sich jederzeit zurückholen. Nur bei gestopptem Chat.</p>
+        <p class="hint">Gegen Akzent: Qwen spricht mit der Vorlage einen Übungstext in der Zielsprache – 6 Varianten mit Temperatur 0,6 / 0,8 / 1,0 / 1,2 / 1,4 / 1,6 (niedrig = glatt und sicher, hoch = mehr Rauheit/Hauchen, aber mehr Ausreißer). Die beste übernehmen. Kostet etwas Stimmcharakter; die gebaute Vorlage lässt sich jederzeit zurückholen. Nur bei gestopptem Chat.</p>
         <div class="actions var-actions">
           <div class="lang-switch var-lang" role="group" aria-label="Zielsprache">
             <button type="button" data-lang="de" class="on">DE</button>
@@ -418,7 +418,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=97"></script>
+<script src="/static/app.js?v=98"></script>
 <script src="/static/youtube.js?v=12"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

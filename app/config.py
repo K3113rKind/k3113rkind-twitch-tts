@@ -193,7 +193,7 @@ class ConfigStore:
             elif key == "pronunciations":
                 value = str(value).replace("\r", "").strip()[:20000]
             elif key == "qwen_temperature":
-                value = round(min(max(float(value), 0.3), 1.2), 2)
+                value = round(min(max(float(value), 0.3), 1.8), 2)
             elif key == "keepalive_level":
                 value = min(max(float(value), 0.0), 0.05)
             elif key in ("volume", "speed"):
