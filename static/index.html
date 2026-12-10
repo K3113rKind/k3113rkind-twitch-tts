@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=63">
+<link rel="stylesheet" href="/static/style.css?v=64">
 </head>
 <body>
 <main class="panel">
@@ -306,9 +306,12 @@
     <label>Video-Link <span class="muted">(Qwen – Stimme aus einem Video oder einer Aufnahme übernehmen)</span>
       <input id="clone-url" type="url" placeholder="Link zu YouTube- oder Twitch-Video …" autocomplete="off" spellcheck="false">
     </label>
-    <label class="file-row">oder Datei hochladen <span class="muted">(.wav, .mp3, …)</span>
-      <input id="clone-file" type="file" accept=".wav,.mp3,.m4a,.ogg,.flac,.mp4,.webm,.mkv,audio/*,video/*">
-    </label>
+    <div class="file-pick">
+      <label class="file-row">oder Datei hochladen <span class="muted">(.wav, .mp3, …)</span>
+        <input id="clone-file" type="file" accept=".wav,.mp3,.m4a,.ogg,.flac,.mp4,.webm,.mkv,audio/*,video/*">
+      </label>
+      <button id="clone-file-clear" type="button" class="btn-secondary hidden" title="Ausgewählte Datei entfernen">✕ Datei entfernen</button>
+    </div>
     <div class="cols">
       <label>Start <span class="muted">(leer = Anfang)</span>
         <input id="clone-tstart" type="text" inputmode="numeric" placeholder="z. B. 1:30" autocomplete="off">
@@ -393,7 +396,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=88"></script>
+<script src="/static/app.js?v=89"></script>
 <script src="/static/youtube.js?v=12"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>

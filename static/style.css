@@ -610,3 +610,8 @@ a.btn-secondary.hidden { display: none; }
 
 /* Satzliste: vorn/hinten 0,1 s schneiden */
 .sent-list button.sent-trim { flex: none; padding: 0.25rem 0.45rem; font-size: 0.78rem; white-space: nowrap; }
+
+/* Datei wählen + „Datei entfernen“ in einer Zeile */
+.file-pick { display: flex; gap: 0.6rem; align-items: flex-end; flex-wrap: wrap; }
+.file-pick .file-row { flex: 1; min-width: 14rem; margin-bottom: 0; }
+.file-pick #clone-file-clear { flex: none; }

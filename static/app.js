@@ -1228,7 +1228,7 @@ async function startClone(overwrite = false) {
 
 function clearCloneInputs() {
   el.cloneUrl.value = "";
-  el.cloneFile.value = "";
+  clearCloneFile();
   el.cloneName.value = "";
   $("clone-tstart").value = "";
   $("clone-tend").value = "";
@@ -1237,8 +1237,13 @@ function clearCloneInputs() {
 
 el.cloneStart.addEventListener("click", () => startClone(false));
 // Link und Datei schließen sich aus: das eine wählen leert das andere
-el.cloneFile.addEventListener("change", () => { if (el.cloneFile.files.length) el.cloneUrl.value = ""; });
-el.cloneUrl.addEventListener("input", () => { if (el.cloneUrl.value.trim()) el.cloneFile.value = ""; });
+const fileClear = $("clone-file-clear");
+function syncFileClear() { fileClear.classList.toggle("hidden", !el.cloneFile.files.length); }
+function clearCloneFile() { el.cloneFile.value = ""; syncFileClear(); }
+fileClear.addEventListener("click", clearCloneFile);
+el.cloneFile.addEventListener("change", () => { if (el.cloneFile.files.length) el.cloneUrl.value = ""; syncFileClear(); });
+el.cloneUrl.addEventListener("input", () => { if (el.cloneUrl.value.trim()) clearCloneFile(); });
+syncFileClear();  // Browser stellen die Auswahl nach Neuladen teils wieder her
 // ------------------------------------------- Aufnahme vom Gerätemikrofon
 // 12 s aufnehmen und sofort als neue Stimme "aufnahmeNN" erstellen
 // (umbenennen geht danach in der Stimmenliste). Browser erlauben das
