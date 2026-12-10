@@ -65,6 +65,22 @@ class RemoteVoices:
         spec = self.get(voice_key)
         return spec["lang"] if spec else "d"
 
+    def warmup(self, voice_key: str) -> bool:
+        """Administrativ-Instanz bitten, die Stimme aufzuwärmen (kurz, Fehler egal)."""
+        import httpx
+
+        spec = self.get(voice_key)
+        url = (self.config.get("remote_url") or "").rstrip("/")
+        if spec is None or not url:
+            return False
+        try:
+            r = httpx.post(f"{url}/api/share/warmup",
+                           headers={"Authorization": f"Bearer {self.config.get('remote_key')}"},
+                           json={"voice": spec["key"]}, timeout=httpx.Timeout(10, connect=CONNECT_TIMEOUT))
+            return r.status_code == 200
+        except Exception:
+            return False
+
     def synthesize(self, text: str, voice_key: str, speed: float = 1.0):
         """Liefert (samples float32, sample_rate). Wirft bei jedem Fehler."""
         import httpx

@@ -333,7 +333,15 @@ async def apply_voice():
     except Exception as exc:
         raise HTTPException(500, f"Stimme konnte nicht geladen werden: {exc}")
     speaker.skip()
+    # Stimme der Administrativ-Instanz: dort gleich aufwärmen lassen
+    if remote.is_remote(voice):
+        asyncio.create_task(_remote_warmup(voice))
     return _status()
+
+
+async def _remote_warmup(voice: str) -> None:
+    if await asyncio.to_thread(remote.REGISTRY.warmup, voice):
+        _kick_remote_warm()
 
 
 preview_lock = asyncio.Lock()
