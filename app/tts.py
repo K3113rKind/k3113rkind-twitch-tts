@@ -279,8 +279,23 @@ QWEN_LANG_NAMES = {"de": "German", "en": "English"}
 QWEN_FILLER_EN = " All right."
 
 
+import contextvars
+
+_LANG_OVERRIDE: contextvars.ContextVar = contextvars.ContextVar("tts_lang", default=None)
+
+
 def output_lang() -> str:
-    return OUTPUT["lang"]
+    return _LANG_OVERRIDE.get() or OUTPUT["lang"]
+
+
+def with_lang(lang: str, fn, *args, **kwargs):
+    """fn in einer festen Sprache rechnen (z. B. englische Vorlagen erzeugen),
+    unabhängig vom Schalter DE/EN."""
+    token = _LANG_OVERRIDE.set(lang)
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        _LANG_OVERRIDE.reset(token)
 
 
 def set_output_lang(lang: str) -> None:

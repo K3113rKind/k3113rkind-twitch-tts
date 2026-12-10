@@ -1155,14 +1155,14 @@ GERMANIZE_COUNT = 6         # so viele deutsche Vorlagen zur Auswahl
 GERMANIZE_SENTENCES = 3     # Sätze je Vorlage (~10–15 s)
 
 
-def _germanize_texts(count: int) -> list[str]:
-    """Abwechslungsreiche deutsche Sätze (Fragen, Ausrufe, Zahlen, Umlaute)
-    zu Vorlagen von ~10–15 s bündeln, jedes Mal etwas anders gemischt."""
+def _germanize_texts(count: int, lang: str = "de") -> list[str]:
+    """Abwechslungsreiche Sätze (Fragen, Ausrufe, Zahlen, Umlaute) zu
+    Vorlagen von ~10–15 s bündeln, jedes Mal etwas anders gemischt."""
     import random
 
-    from .training_texts import TRAINING_TEXTS
+    from .training_texts import TRAINING_TEXTS, TRAINING_TEXTS_EN
 
-    pool = [t for t in TRAINING_TEXTS if 25 <= len(t) <= 110]
+    pool = [t for t in (TRAINING_TEXTS_EN if lang == "en" else TRAINING_TEXTS) if 25 <= len(t) <= 110]
     random.shuffle(pool)
     out = []
     for k in range(count):
@@ -1173,7 +1173,10 @@ def _germanize_texts(count: int) -> list[str]:
     return out
 
 
-async def _clone_germanize(name: str) -> int:
+LANG_WORD = {"de": ("deutsche", "DE"), "en": ("englische", "EN")}
+
+
+async def _clone_germanize(name: str, lang: str = "de") -> int:
     """Zweistufig eindeutschen: Mit der (z. B. englischen) Vorlage deutsche
     Sätze sprechen lassen und als weitere Ausschnitte speichern. Der beste
     davon wird – per Ohr ausgewählt – zur neuen, deutschen Vorlage: gleiche
@@ -1191,34 +1194,42 @@ async def _clone_germanize(name: str) -> int:
         raise RuntimeError("Für diese Stimme gibt es keine Qwen-Variante.")
     folder = _cand_dir(name)
     folder.mkdir(parents=True, exist_ok=True)
-    texts = _germanize_texts(GERMANIZE_COUNT)
+    texts = _germanize_texts(GERMANIZE_COUNT, lang)
     first = max([int(p.stem) for p in folder.glob("*.wav") if p.stem.isdigit()] or [0]) + 1
     temperature = config.get("qwen_temperature")
-    clone_job["log"].append(f"Erzeuge {len(texts)} deutsche Vorlagen mit {VOICES[voice]['label']} …")
+    word, tag = LANG_WORD[lang]
+    clone_job["log"].append(f"Erzeuge {len(texts)} {word} Vorlagen mit {VOICES[voice]['label']} …")
     base = time.monotonic() + 3600  # Chat/Testtexte gehen vor
     done = 0
 
     async def one(k: int, text: str) -> None:
         nonlocal done
-        r = await asyncio.to_thread(with_priority, (base, k), tts.synthesize, text, voice, 1.0,
-                                    temperature, None)
+        r = await asyncio.to_thread(with_priority, (base, k), tts_module.with_lang, lang,
+                                    tts.synthesize, text, voice, 1.0, temperature, None)
         samples = klang.normalize_loudness(r.samples, r.sample_rate)
         idx = first + k
         sf.write(folder / f".{idx}.wav.tmp", samples, r.sample_rate, subtype="PCM_16", format="WAV")
         (folder / f"{idx}.txt").write_text(text + "\n", encoding="utf-8")
-        (folder / f"{idx}.de").write_text("", encoding="utf-8")
+        (folder / f"{idx}.{lang}").write_text("", encoding="utf-8")
         os.replace(folder / f".{idx}.wav.tmp", folder / f"{idx}.wav")
         done += 1
-        clone_job["log"].append(f"Deutsche Vorlage {done} von {len(texts)} fertig")
+        clone_job["log"].append(f"{word.capitalize()} Vorlage {done} von {len(texts)} fertig")
 
     await asyncio.gather(*(one(k, t) for k, t in enumerate(texts)))
-    clone_job["log"].append("Fertig – unter „Ausschnitte“ die deutschen Vorlagen (DE) anhören und "
+    clone_job["log"].append(f"Fertig – unter „Ausschnitte“ die {word}n Vorlagen ({tag}) anhören und "
                             "die beste mit „Diesen nehmen“ übernehmen.")
     return len(texts)
 
 
+@app.post("/api/clone/candidates/{name}/englisch")
+async def clone_englishize(name: str):
+    """Englische Vorlagen erzeugen – gezielt englisch sprechend (z. B. eine
+    deutsche Stimme mit deutschem Akzent auf Englisch)."""
+    return await clone_germanize(name, "en")
+
+
 @app.post("/api/clone/candidates/{name}/deutsch")
-async def clone_germanize(name: str):
+async def clone_germanize(name: str, lang: str = "de"):
     """Deutsche Vorlagen für eine eigene Stimme erzeugen (nur bei gestopptem
     Chat – rechnet mit Qwen 1.7B und würde die Ausgabe sonst ausbremsen)."""
     name = name.strip().lower()
@@ -1231,9 +1242,9 @@ async def clone_germanize(name: str):
 
     async def run() -> None:
         try:
-            await _clone_germanize(name)
+            await _clone_germanize(name, lang)
         except Exception as exc:
-            log.exception("Deutsche Vorlagen für %s fehlgeschlagen", name)
+            log.exception("Vorlagen (%s) für %s fehlgeschlagen", lang, name)
             clone_job["error"] = str(exc)
         finally:
             clone_job["running"] = False
@@ -1471,7 +1482,8 @@ async def clone_candidates(name: str):
         out.append({"idx": int(wav.stem), "seconds": round(seconds, 1),
                     "speaker": spk.read_text(encoding="utf-8").strip() if spk.exists() else "",
                     "text": txt.read_text(encoding="utf-8").strip() if txt.exists() else "",
-                    "german": wav.with_suffix(".de").exists()})
+                    "german": wav.with_suffix(".de").exists(),
+                    "english": wav.with_suffix(".en").exists()})
     return {"name": name, "chosen": chosen, "candidates": out}
 
 

@@ -23,6 +23,20 @@ from .config import ConfigStore
 from . import thirdparty_emotes
 from .processing import clean_message, has_mention, is_speakable
 from .pronounce import speakable_name
+
+
+def _says(voice: str) -> str:
+    """„sagt“/„says“ passend zur gesprochenen Sprache: englische Stimme oder
+    Schalter EN bei Qwen/ZONOS3 (Kokoro und Pocket sprechen auch bei EN
+    deutsch -> „sagt“)."""
+    from . import tts as tts_mod
+    from .voices import is_ext, is_qwen
+
+    if VOICES[voice]["lang"] != "d":
+        return "says"
+    if tts_mod.output_lang() == "en" and (is_qwen(voice) or is_ext(voice)):
+        return "says"
+    return "sagt"
 from .stream import AudioStream
 from .qwen_pool import with_priority
 from .tts import QWEN_FIRST_CHUNK_CHARS, TTS, split_for_qwen
@@ -460,9 +474,7 @@ class ChatSpeaker:
     def _spoken_text(msg: QueuedMessage, cfg, voice: str) -> str:
         if cfg["read_username"] and not msg.raw:
             if cfg["username_style"] == "sagt":
-                # Verb passend zur Sprache der gewählten Stimme
-                verb = "sagt" if VOICES[voice]["lang"] == "d" else "says"
-                return f"{speakable_name(msg.username)} {verb} {msg.text}"
+                return f"{speakable_name(msg.username)} {_says(voice)} {msg.text}"
             return f"{speakable_name(msg.username)}: {msg.text}"
         return msg.text
 
@@ -502,8 +514,7 @@ class ChatSpeaker:
         if (cfg["read_username"] and not msg.raw and self.tts.parallel(voice)
                 and len(msg.text) >= NAME_SPLIT_MIN_CHARS):
             if cfg["username_style"] == "sagt":
-                verb = "sagt" if VOICES[voice]["lang"] == "d" else "says"
-                prefix = f"{speakable_name(msg.username)} {verb}:"
+                prefix = f"{speakable_name(msg.username)} {_says(voice)}:"
             else:
                 prefix = f"{speakable_name(msg.username)}:"
             return [prefix] + self._chunks(msg.text, voice)

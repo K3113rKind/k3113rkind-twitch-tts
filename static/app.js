@@ -1161,26 +1161,30 @@ async function pollClone() {
       loadCandidates(el.cloneResult.dataset.name);
     }
     $("clone-germanize").disabled = false;
+    $("clone-englishize").disabled = false;
   }
 }
 
-$("clone-germanize").addEventListener("click", async () => {
+// Vorlagen in einer Sprache erzeugen (Qwen 1.7B spricht Übungssätze mit der
+// Stimme): DE gegen englischen Akzent, EN gezielt englisch (auch mit Akzent)
+async function makeLangTemplates(lang, btn) {
   const name = el.cloneResult.dataset.name;
   if (!name) return;
-  const btn = $("clone-germanize");
   btn.disabled = true;
-  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/deutsch`, { method: "POST" })
-    .catch(() => null);
+  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${lang === "en" ? "englisch" : "deutsch"}`,
+    { method: "POST" }).catch(() => null);
   if (!res || !res.ok) {
     const b = res ? await res.json().catch(() => ({})) : {};
-    showError(b.detail || "Deutsche Vorlagen konnten nicht gestartet werden.");
+    showError(b.detail || "Vorlagen konnten nicht gestartet werden.");
     btn.disabled = false;
     return;
   }
   hideError();
   if (!clonePoll) clonePoll = setInterval(pollClone, 1500);
   pollClone();
-});
+}
+$("clone-germanize").addEventListener("click", () => makeLangTemplates("de", $("clone-germanize")));
+$("clone-englishize").addEventListener("click", () => makeLangTemplates("en", $("clone-englishize")));
 
 async function startClone(overwrite = false) {
   const name = el.cloneName.value.trim().toLowerCase();
@@ -1466,17 +1470,13 @@ $("clone-sents-build").addEventListener("click", async () => {
 });
 
 async function loadCandidates(name) {
-  if (await loadSentences(name)) {
-    // Satzliste vorhanden: die alten Ausschnitte nicht zusätzlich zeigen
-    el.cloneCandsBox.classList.add("hidden");
-    $("clone-text-which").textContent = "(gebaute Vorlage)";
-    return;
-  }
+  // Satzliste vorhanden: darunter nur erzeugte DE/EN-Vorlagen als Ausschnitte
+  const withSentences = await loadSentences(name);
   const data = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}`)
     .then((r) => r.json()).catch(() => null);
   el.cloneCands.innerHTML = "";
-  $("clone-text-which").textContent = "";
-  const list = (data && data.candidates) || [];
+  $("clone-text-which").textContent = withSentences ? "(gebaute Vorlage)" : "";
+  const list = ((data && data.candidates) || []).filter((c) => !withSentences || c.german || c.english);
   // auch bei nur einem Ausschnitt zeigen: zum Anhören (Text und Störgeräusche prüfen)
   el.cloneCandsBox.classList.toggle("hidden", list.length < 1);
   $("clone-cands-title").innerHTML = list.some((c) => c.speaker)
@@ -1499,7 +1499,7 @@ async function loadCandidates(name) {
     });
     const meta = document.createElement("span");
     meta.className = "meta";
-    meta.textContent = `${c.idx || "Vorlage"}${c.speaker ? " · " + c.speaker : ""}${c.german ? " · DE" : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
+    meta.textContent = `${c.idx || "Vorlage"}${c.speaker ? " · " + c.speaker : ""}${c.german ? " · DE" : ""}${c.english ? " · EN" : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
     if (data.chosen === c.idx) {
       li.classList.add("chosen");
       // Textfeld gehört immer zum gewählten Ausschnitt
