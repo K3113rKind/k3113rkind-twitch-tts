@@ -157,6 +157,7 @@ def _public_config() -> dict:
     """Konfiguration für die GUI – den Schlüssel der Produktiv-Instanz nie ausliefern."""
     data = config.as_dict()
     data["share_token_set"] = bool(data.pop("share_token", ""))
+    data.pop("friend_voices", None)
     return data
 
 
@@ -1989,8 +1990,135 @@ async def clone_delete(name: str):
     sync_clone_voices()
     tts.forget_clone(name)
     log.info("Eigene Stimme %s gelöscht", name)
+    await _unshare_keys(keys)
+    friends = dict(config.get("friend_voices") or {})
+    if friends.pop(name, None) is not None:
+        config.update({"friend_voices": friends})
     await broadcaster.send({"type": "voices_changed"})
     return {"ok": True, "voice": config.get("voice")}
+
+
+async def _unshare_keys(keys) -> None:
+    """Gelöschte Stimme aus der Freigabe nehmen und – war sie übertragen –
+    die Produktiv-Instanz gleich aktualisieren (sonst zeigt sie sie weiter)."""
+    keys = set(keys)
+    shared = set(config.get("shared_voices") or [])
+    published = set(config.get("shared_published") or [])
+    if shared & keys:
+        config.update({"shared_voices": sorted(shared - keys)})
+    if published & keys:
+        try:
+            await _publish_shared()
+        except Exception as exc:
+            log.warning("Freigabe nach dem Löschen nicht übertragen: %s", exc)
+
+
+# ------------------------------------------ Eigene Stimmen der Freunde-Instanz
+# Freunde nehmen sich dort selbst auf (12 s Mikrofon); die Aufnahme kommt mit
+# dem Freigabe-Schlüssel hierher, wird als eigene Stimme „f-NAME“ angelegt,
+# als ZONOS3-Stimme freigegeben und sofort an die Produktiv-Instanz übertragen.
+# Löschen: mit dem Löschschlüssel, den nur das aufnehmende Gerät bekommt
+# (hier liegt nur sein SHA-256), oder hier in der Stimmenliste.
+FRIEND_PREFIX = "f-"
+FRIEND_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _hash_key(k: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(k.encode()).hexdigest()
+
+
+def _transcribe_short(path: Path) -> str:
+    """Kurze Abschrift (Whisper small, wie die Satzende-Prüfung) – der Text
+    gehört zur Referenz; ZONOS3 braucht ihn nicht, Qwen schon."""
+    try:
+        from . import endcheck
+
+        model = endcheck._load()
+        if model is None:
+            return ""
+        segs, _ = model.transcribe(str(path), language="de", beam_size=1)
+        return " ".join(s.text.strip() for s in segs).strip()
+    except Exception as exc:
+        log.warning("Abschrift der Freunde-Aufnahme fehlgeschlagen: %s", exc)
+        return ""
+
+
+@app.post("/api/share/own_voice")
+async def share_own_voice(request: Request, file: UploadFile = File(...), name: str = Form(...),
+                          consent: bool = Form(False)):
+    """Aufnahme aus der Freunde-Instanz als eigene ZONOS3-Stimme anlegen und freigeben."""
+    import secrets
+    import tempfile
+
+    _check_share_token(request)
+    if not consent:
+        raise HTTPException(400, "Ohne Einverständnis keine Stimme.")
+    base = re.sub(r"[^a-z0-9_-]", "", name.strip().lower().replace(" ", "-"))[:30]
+    if not base:
+        raise HTTPException(400, "Bitte einen Namen angeben (Buchstaben/Ziffern).")
+    data = await file.read(FRIEND_MAX_BYTES + 1)
+    if len(data) > FRIEND_MAX_BYTES:
+        raise HTTPException(413, "Aufnahme zu groß.")
+    folder = ref_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = FRIEND_PREFIX + base
+    n = 2
+    while (folder / f"{stem}.wav").exists():
+        stem = f"{FRIEND_PREFIX}{base}-{n}"
+        n += 1
+    with tempfile.TemporaryDirectory() as tmpd:
+        raw = Path(tmpd) / "in"
+        raw.write_bytes(data)
+        out = Path(tmpd) / "out.wav"
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-ac", "1", "-ar", "24000",
+            "-af", "loudnorm=I=-20:TP=-2", "-c:a", "pcm_s16le", "-f", "wav", str(out))
+        if await proc.wait() != 0 or not out.is_file():
+            raise HTTPException(400, "Aufnahme lässt sich nicht lesen.")
+        seconds = (out.stat().st_size - 44) / (24000 * 2)
+        if seconds < 4 or seconds > 30:
+            raise HTTPException(400, f"Aufnahme ist {seconds:.0f} s lang – bitte 4–30 s.")
+        text = await asyncio.to_thread(_transcribe_short, out)
+        tmp = folder / f".{stem}.wav.tmp"
+        shutil.copyfile(out, tmp)
+    (folder / f"{stem}.txt").write_text((text or "-") + "\n", encoding="utf-8")
+    os.replace(tmp, folder / f"{stem}.wav")
+    sync_clone_voices()
+    key = f"klon-zonos-{stem}"
+    if key not in VOICES:
+        (folder / f"{stem}.wav").unlink(missing_ok=True)
+        (folder / f"{stem}.txt").unlink(missing_ok=True)
+        sync_clone_voices()
+        raise HTTPException(503, "ZONOS3 ist auf der Administrativ-Instanz nicht eingerichtet.")
+    delete_key = secrets.token_urlsafe(24)
+    friends = dict(config.get("friend_voices") or {})
+    friends[stem] = {"del": _hash_key(delete_key), "created": int(time.time())}
+    config.update({"friend_voices": friends,
+                   "shared_voices": sorted(set(config.get("shared_voices") or []) | {key})})
+    await broadcaster.send({"type": "voices_changed"})
+    try:
+        await _publish_shared()
+        published = True
+    except Exception as exc:
+        log.warning("Freunde-Stimme %s angelegt, Übertragung fehlgeschlagen: %s", stem, exc)
+        published = False
+    log.info("Freunde-Stimme %s angelegt (%.1f s)", stem, seconds)
+    return {"ok": True, "name": stem, "key": key, "delete_key": delete_key, "seconds": round(seconds, 1),
+            "published": published}
+
+
+@app.post("/api/share/own_voice/delete")
+async def share_own_voice_delete(request: Request, body: dict):
+    _check_share_token(request)
+    stem = str(body.get("name") or "").strip().lower()
+    entry = (config.get("friend_voices") or {}).get(stem)
+    if not entry or not stem.startswith(FRIEND_PREFIX):
+        raise HTTPException(404, "Diese Stimme gibt es nicht (mehr).")
+    if not hmac.compare_digest(entry.get("del", ""), _hash_key(str(body.get("delete_key") or ""))):
+        raise HTTPException(403, "Falscher Löschschlüssel.")
+    return await clone_delete(stem)
 
 
 # ------------------------------------------------- Rechenprozesse
@@ -2144,6 +2272,14 @@ async def share_publish(body: dict):
     self_url = str(body.get("self_url") or "").strip().rstrip("/")
     if self_url:
         config.update({"share_self_url": self_url})
+    await _publish_shared()
+    return {"ok": True, **_share_state()}
+
+
+async def _publish_shared() -> None:
+    """Freigabe-Liste (shared_voices) an die Produktiv-Instanz übertragen."""
+    import httpx
+
     prod, token, self_url = config.get("prod_url"), config.get("share_token"), config.get("share_self_url")
     if not (prod and token and self_url):
         raise HTTPException(400, "Bitte Adresse der Produktiv-Instanz, Schlüssel und eigene Adresse eintragen.")
@@ -2164,7 +2300,6 @@ async def share_publish(body: dict):
         raise HTTPException(502, f"Produktiv-Instanz: Fehler {r.status_code}")
     config.update({"shared_published": [v["key"] for v in voices]})
     log.info("Freigabe übernommen: %d Stimmen an %s", len(voices), prod)
-    return {"ok": True, **_share_state()}
 
 
 @app.get("/api/share/voices")

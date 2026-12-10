@@ -86,6 +86,9 @@ DEFAULTS: dict[str, Any] = {
     # nutzbar. share_token = Schlüssel der Produktiv-Instanz (dort erzeugt).
     "shared_voices": [],
     "shared_published": [],
+    # Selbst aufgenommene Stimmen der Freunde-Instanz: Name -> {del: SHA-256
+    # des Löschschlüssels, created}
+    "friend_voices": {},
     "share_token": "",
     "prod_url": "",
     "share_self_url": "",
@@ -228,6 +231,9 @@ class ConfigStore:
                 if not isinstance(value, list):
                     continue
                 value = [str(v) for v in value][:12]
+            elif key == "friend_voices":
+                if not isinstance(value, dict):
+                    continue
             elif key in ("shared_voices", "shared_published"):
                 if not isinstance(value, list):
                     continue
