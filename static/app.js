@@ -157,12 +157,40 @@ function setNext(source, text) {
   if (text) nextBy[source] = text; else delete nextBy[source];
   renderStatus();
 }
+// Was gerade läuft (Stimme erstellen, YouTube, Aufwärmen …) bleibt oben
+// stehen – mit Laufzeit –, auch wenn darunter neue Meldungen anderer
+// Aufträge kommen. Sonst rutscht z. B. „Stimme trennen“ nach unten weg.
+const runningJobs = {};  // key -> {text, since}
+function setRunning(key, text) {
+  if (text) {
+    const cur = runningJobs[key];
+    runningJobs[key] = { text, since: cur && cur.text === text ? cur.since : Date.now() };
+  } else delete runningJobs[key];
+  renderStatus();
+}
+function fmtRun(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+setInterval(() => { if (Object.keys(runningJobs).length) renderStatus(); }, 1000);
+
 function renderStatus() {
   const box = document.getElementById("status-log");
   if (!box) return;
   const open = document.getElementById("activity").classList.contains("open");
-  const next = nextBy.clone || nextBy.yt || nextBy.ytf || nextBy.progress || nextBy.queue || "";
+  const next = nextBy.progress || nextBy.queue || "";  // Chat: wer als Nächstes dran ist
   box.innerHTML = "";
+  const runs = Object.entries(runningJobs);
+  for (const [key, r] of runs) {
+    const div = document.createElement("div");
+    div.className = "line running";
+    const t = document.createElement("span");
+    t.className = "time";
+    t.textContent = "läuft " + fmtRun(Date.now() - r.since);
+    const nx = nextBy[key] ? ` → danach: ${nextBy[key]}` : "";
+    div.append(t, document.createTextNode(r.text + nx));
+    box.append(div);
+  }
   if (next) {
     const div = document.createElement("div");
     div.className = "line next";
@@ -172,7 +200,8 @@ function renderStatus() {
     div.append(t, document.createTextNode(next));
     box.append(div);
   }
-  statusLines.slice(0, open ? 60 : (next ? 5 : 6)).forEach((l, k) => {
+  const free = Math.max(1, 6 - runs.length - (next ? 1 : 0));
+  statusLines.slice(0, open ? 60 : free).forEach((l, k) => {
     const div = document.createElement("div");
     div.className = "line" + (k === 0 ? " current" : " past") + (l.err ? " err" : "");
     const t = document.createElement("span");
@@ -432,6 +461,7 @@ function showWarming(s) {
     warmingLine = { key: "warm:" + Date.now(), name, since: Date.now() };
     statusSet(warmingLine.key, `Stimme wird aufgewärmt: ${name} …`);
   }
+  setRunning("warm", name ? `Aufwärmen: ${name}` + (s.warm_paused ? " (pausiert – Vorlesen hat Vorrang)" : "") : null);
 }
 
 function applyStatus(s) {
@@ -1071,6 +1101,8 @@ function showCloneStatus(job) {
   const who = job.name ? `Stimme „${job.name}“: ` : "";
   statusFromJob("clone", (job.log || []).map((l) => who + l), cloneSeen, job.log);
   if (!job.running) setNext("clone", null);
+  const lastStep = (job.log || [])[(job.log || []).length - 1];
+  setRunning("clone", job.running && lastStep ? who + lastStep : null);
   if (job.error && !cloneSeen.has("E:" + job.error)) {
     cloneSeen.add("E:" + job.error);
     statusSet("clone-err", who + "Fehler: " + job.error, true);

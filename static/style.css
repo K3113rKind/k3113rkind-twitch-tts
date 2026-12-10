@@ -584,3 +584,7 @@ a.btn-secondary.hidden { display: none; }
 .lang-hint { margin-top: 0.4rem; padding: 0.4rem 0.65rem; border-radius: 6px; font-size: 0.82rem;
   border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); color: var(--warn);
   background: color-mix(in srgb, var(--warn) 10%, transparent); }
+
+/* Laufende Aufträge oben im Aktivitätsfenster */
+.status-log .line.running { color: var(--text); font-weight: 600; }
+.status-log .line.running .time { color: var(--ok); }

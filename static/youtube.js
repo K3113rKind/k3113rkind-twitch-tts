@@ -71,6 +71,8 @@
       ui.eject.classList.remove("hidden");
       ui.info.classList.add("hidden");  // Fortschritt steht im Aktivitätsfenster oben
       window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen, job.log);
+      const last = (job.log || [])[(job.log || []).length - 1];
+      if (window.setRunning) window.setRunning("yt", last ? "YouTube: " + last : "YouTube läuft");
       if (!poll) poll = setInterval(pollJob, 1500);
       return;
     }
@@ -79,6 +81,7 @@
     // letzte Meldungen (z. B. „Fertig …“) nachtragen, wenn wir den Lauf verfolgt haben
     if (ytSeen.size) window.statusFromJob("yt", (job.log || []).map((l) => "YouTube: " + l), ytSeen);
     window.setNext("yt", null);
+    if (window.setRunning) window.setRunning("yt", null);
     if (job.error) {
       hideVideo();
       showError(job.error);
