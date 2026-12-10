@@ -335,11 +335,26 @@ async def apply_voice():
     except Exception as exc:
         raise HTTPException(500, f"Stimme konnte nicht geladen werden: {exc}")
     speaker.skip()
-    # Mehrere Qwen-Rechenprozesse: Modell gleich in allen laden, nicht erst
-    # bei den ersten Nachrichten (je ~10 s Wartezeit)
-    if ((tts.pool_active and is_qwen(voice)) or is_pocket(voice) or is_ext(voice)) and not tts.warming:
-        asyncio.create_task(asyncio.to_thread(tts.warmup, voice))
+    # Gewählte Stimme gleich aufwärmen (Modell + Vorlage in allen Prozessen),
+    # nicht erst bei den ersten Nachrichten (je ~10 s Wartezeit). Läuft gerade
+    # ein anderes Aufwärmen oder „Stimme erstellen“, danach nachholen.
+    if is_qwen(voice) or is_pocket(voice) or is_ext(voice):
+        asyncio.create_task(_warm_selected(voice))
     return _status()
+
+
+async def _warm_selected(voice: str, max_wait_s: float = 900) -> None:
+    waited = 0.0
+    while tts.warming or clone_job.get("running"):
+        if waited == 0:
+            log.info("Gewählte Stimme %s: aufwärmen, sobald %s fertig ist", voice,
+                     "das laufende Aufwärmen" if tts.warming else "„Stimme erstellen“")
+        if waited >= max_wait_s or config.get("voice") != voice:
+            return  # inzwischen andere Stimme gewählt oder zu lange belegt
+        await asyncio.sleep(2)
+        waited += 2
+    if config.get("voice") == voice:
+        await asyncio.to_thread(tts.warmup, voice)
 
 
 @app.post("/api/warmup")
