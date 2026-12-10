@@ -74,7 +74,7 @@ QWEN_SPEAKERS = [
 for _size, _repo in QWEN_MODELS.items():
     for _key, _name, _gender, _native, _default in QWEN_SPEAKERS:
         VOICES[f"qwen-{_size}-{_key}"] = {
-            "label": f"Qwen {_size.upper()} · {_name.replace('_', ' ')} – Deutsch, {_gender}"
+            "label": f"Qwen {_size.upper()} · {_name.replace('_', ' ')} – {_gender}"
                      + ("" if _default else f" (Vorlage {_native})"),
             "engine": "qwen",
             "model": _repo,
@@ -177,7 +177,7 @@ if ZONOS_URL:
     for _vkey, _vname, _origin, _female, _sid, _visible in ZONOS_VOICES:
         _origin_txt = "" if _origin == "Deutsch" else f" (Vorlage {_origin})"
         VOICES[f"zonos-{_vkey}"] = {
-            "label": f"ZONOS3 · {_vname} – Deutsch, {'weiblich' if _female else 'männlich'}{_origin_txt}",
+            "label": f"ZONOS3 · {_vname} – {'weiblich' if _female else 'männlich'}{_origin_txt}",
             "engine": ZONOS_ENGINE,
             "speaker_id": _sid,
             "lang": "d",
@@ -306,7 +306,7 @@ def sync_clone_voices() -> None:
                 continue
             for size, repo in QWEN_BASE_MODELS.items():
                 wanted[f"klon-{size}-{wav.stem}"] = {
-                    "label": f"{wav.stem} · Qwen {size.upper()} – Deutsch",
+                    "label": f"{wav.stem} · Qwen {size.upper()}",
                     "engine": CLONE_ENGINE,
                     "model": repo,
                     "ref_wav": str(wav),
@@ -325,7 +325,7 @@ def sync_clone_voices() -> None:
                 }
             if ZONOS_ENGINE in EXT_PYTHON:
                 wanted[f"klon-zonos-{wav.stem}"] = {
-                    "label": f"{wav.stem} · ZONOS3 – Deutsch",
+                    "label": f"{wav.stem} · ZONOS3",
                     "engine": ZONOS_ENGINE,
                     "ref_wav": str(wav),
                     "custom_ext": True,

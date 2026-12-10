@@ -247,7 +247,7 @@ const NEXT_STEPS = {
     [/Sprache erkannt|Spracherkennung/, "erkannten Text prüfen"],
     [/Erkannt \(/, "beste Ausschnitte wählen"],
     [/Abschnitte wählen|ohne saubere Pause/, "fertigstellen"],
-    [/Erzeuge \d+ deutsche|Deutsche Vorlage \d+ von/, "weitere deutsche Vorlagen"],
+    [/Erzeuge \d+ (deutsche|englische) Varianten|(Deutsche|Englische) Variante \d+ von/, "weitere Varianten"],
     [/Fertig|Vorlagen \(DE\)/, ""],
   ],
   yt: [
