@@ -394,7 +394,13 @@ def speaker_candidates(vocals: Path, words, name: str, ideal: float, work: Path,
     audio, _ = sf.read(v24, dtype="float32")
     try:
         enc = sprecher.SpeakerEncoder(QWEN_BASE_MODELS["0.6b"])
-        speakers = sprecher.diarize(audio, words, enc)
+        info: dict = {}
+        speakers = sprecher.diarize(audio, words, enc, info)
+        if info.get("utts"):
+            sc = ", ".join(f"{k}: {v:+.2f}".replace(".", ",") for k, v in sorted(info.get("scores", {}).items()))
+            step(f"{info['utts']} Äußerungen geprüft, Ähnlichkeit im Mittel "
+                 f"{info.get('sim_mean', 0):.2f}".replace(".", ",")
+                 + (f" · Trennschärfe je Sprecherzahl {sc}" if sc else ""))
     except Exception as exc:  # Unterscheidung ist ein Zusatz – nie den Ablauf abbrechen
         step(f"Sprecher-Unterscheidung nicht möglich ({str(exc)[:80]}) – nehme die Aufnahme als Ganzes")
         return None

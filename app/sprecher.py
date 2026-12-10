@@ -18,9 +18,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-# Ab dieser Ähnlichkeit (Kosinus, Mittel über alle Paare) gelten zwei Gruppen
-# als derselbe Sprecher. Qwen selbst prüft eigene Ausgaben mit 0,75.
-SAME_SPEAKER = float(os.environ.get("CLONE_SPK_SAME", "0.6") or 0.6)
+# Mindest-Trennschärfe (Silhouette), ab der mehrere Sprecher angenommen werden
+MIN_SEPARATION = float(os.environ.get("CLONE_SPK_MIN_SEP", "0.08") or 0.08)
 MIN_UTT_S = 0.8  # kürzere Äußerungen: Fingerabdruck zu unsicher
 MIN_SPEAKER_S = 5.0  # Sprecher mit weniger Sprechzeit nicht anbieten
 MAX_SPEAKERS = 4
@@ -67,26 +66,48 @@ def utterances(words, pause: float = 0.4) -> list[Utt]:
     return out
 
 
-def cluster(embs: np.ndarray, weights: np.ndarray, same: float = SAME_SPEAKER) -> list[int]:
-    """Agglomeratives Gruppieren (Average Linkage, Kosinus). Liefert je
-    Eintrag eine Gruppennummer (0 = größte Gruppe nach Gewicht)."""
+def _silhouette(dist: np.ndarray, label: list[int]) -> float:
+    lab = np.asarray(label)
+    ks = sorted(set(label))
+    if len(ks) < 2:
+        return -1.0
+    sc = []
+    for i in range(len(lab)):
+        own = lab == lab[i]
+        if own.sum() <= 1:
+            sc.append(0.0)
+            continue
+        a = dist[i, own].sum() / (own.sum() - 1)
+        b = min(dist[i, lab == k].mean() for k in ks if k != lab[i])
+        sc.append((b - a) / max(a, b, 1e-9))
+    return float(np.mean(sc))
+
+
+def cluster(embs: np.ndarray, weights: np.ndarray, max_k: int = MAX_SPEAKERS,
+            min_score: float = MIN_SEPARATION, info: dict | None = None) -> list[int]:
+    """Agglomeratives Gruppieren (Average Linkage, Kosinus). Die Zahl der
+    Sprecher wird nicht über eine feste Schwelle bestimmt (die hängt stark
+    vom Fingerabdruck-Modell ab), sondern über die beste Trennschärfe
+    (Silhouette) für 2..max_k Gruppen; zu unscharf -> ein Sprecher.
+    Gruppennummer 0 = größte Gruppe nach Gewicht."""
     n = len(embs)
     if n == 0:
         return []
     x = embs / np.maximum(np.linalg.norm(embs, axis=1, keepdims=True), 1e-9)
     sim = x @ x.T
+    dist = 1.0 - sim
     groups = [[k] for k in range(n)]
-    # Ähnlichkeit zwischen Gruppen = Mittel der Paar-Ähnlichkeiten
     g = sim.copy()
     np.fill_diagonal(g, -np.inf)
     size = np.ones(n)
     alive = np.ones(n, dtype=bool)
+    snapshots: dict[int, list[list[int]]] = {}
     while alive.sum() > 1:
+        k_now = int(alive.sum())
+        if k_now <= max_k:
+            snapshots[k_now] = [list(grp) for grp in groups if grp]
         idx = np.argmax(np.where(alive[:, None] & alive[None, :], g, -np.inf))
         a, b = divmod(int(idx), n)
-        if g[a, b] < same:
-            break
-        # b in a aufgehen lassen
         g[a, :] = (g[a, :] * size[a] + g[b, :] * size[b]) / (size[a] + size[b])
         g[:, a] = g[a, :]
         g[a, a] = -np.inf
@@ -94,8 +115,24 @@ def cluster(embs: np.ndarray, weights: np.ndarray, same: float = SAME_SPEAKER) -
         alive[b] = False
         groups[a] += groups[b]
         groups[b] = []
-    live = [grp for grp in groups if grp]
-    live.sort(key=lambda grp: -float(weights[grp].sum()))
+    best_k, best_s, scores = 1, min_score, {}
+    for k, grps in sorted(snapshots.items()):
+        lab = [0] * n
+        for c, grp in enumerate(grps):
+            for m in grp:
+                lab[m] = c
+        # Gruppen mit nur einer Äußerung zählen nicht als Sprecher
+        if min(len(grp) for grp in grps) < 2:
+            continue
+        s = _silhouette(dist, lab)
+        scores[k] = round(s, 3)
+        if s > best_s:
+            best_k, best_s = k, s
+    if info is not None:
+        off = sim[~np.eye(n, dtype=bool)]
+        info.update(scores=scores, k=best_k, sim_mean=float(off.mean()) if n > 1 else 1.0)
+    live = snapshots.get(best_k) if best_k > 1 else [list(range(n))]
+    live = sorted(live, key=lambda grp: -float(weights[grp].sum()))
     label = [0] * n
     for c, grp in enumerate(live):
         for k in grp:
@@ -141,7 +178,7 @@ class SpeakerEncoder:
             return self.enc(mels.float())[0].float().cpu().numpy().reshape(-1)
 
 
-def diarize(audio24k: np.ndarray, words, encoder) -> list[Speaker]:
+def diarize(audio24k: np.ndarray, words, encoder, info: dict | None = None) -> list[Speaker]:
     """Sprecher in der Aufnahme (größter zuerst). Ein Eintrag = nur einer."""
     utts = [u for u in utterances(words) if u.dur >= MIN_UTT_S]
     if len(utts) < 2:
@@ -149,7 +186,9 @@ def diarize(audio24k: np.ndarray, words, encoder) -> list[Speaker]:
     for u in utts:
         a, b = int(u.start * 24000), int(u.end * 24000)
         u.emb = encoder(audio24k[a:b])
-    labels = cluster(np.stack([u.emb for u in utts]), np.array([u.dur for u in utts]))
+    labels = cluster(np.stack([u.emb for u in utts]), np.array([u.dur for u in utts]), info=info)
+    if info is not None:
+        info["utts"] = len(utts)
     groups: dict[int, list[Utt]] = {}
     for u, c in zip(utts, labels):
         u.speaker = c

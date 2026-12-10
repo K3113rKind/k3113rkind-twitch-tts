@@ -60,3 +60,25 @@ def test_single_speaker_stays_one():
     enc = lambda x: np.ones(20)  # noqa: E731 – alle gleich
     speakers = sprecher.diarize(audio, words, enc)
     assert len(speakers) == 1
+
+
+def test_similar_speakers_still_separated():
+    """Fingerabdrücke verschiedener Sprecher sind sich sehr ähnlich (~0,85),
+    innerhalb eines Sprechers noch ähnlicher – eine feste Schwelle versagt hier."""
+    rng = np.random.default_rng(0)
+    base = rng.normal(size=64)
+    spk = [base + 0.4 * rng.normal(size=64) for _ in range(3)]
+    embs, truth = [], []
+    for k in range(18):
+        s = k % 3
+        embs.append(spk[s] + 0.12 * rng.normal(size=64))
+        truth.append(s)
+    embs = np.stack(embs)
+    x = embs / np.linalg.norm(embs, axis=1, keepdims=True)
+    cross = np.mean([x[i] @ x[j] for i in range(18) for j in range(18) if truth[i] != truth[j]])
+    assert cross > 0.7  # wirklich ähnlich
+    info = {}
+    lab = sprecher.cluster(embs, np.ones(18), info=info)
+    assert info["k"] == 3
+    for s in range(3):
+        assert len({lab[i] for i in range(18) if truth[i] == s}) == 1
