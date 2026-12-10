@@ -51,6 +51,10 @@ services:
       - QWEN_FILLER=${QWEN_FILLER-Alles klar.}
       # Diagnose: Füllsatz nicht abschneiden, sondern mithören (1 = an)
       - QWEN_FILLER_KEEP=${QWEN_FILLER_KEEP:-0}
+      # Stimme erstellen: Überlappung der Stimmtrennung (2 = schnell, 8 = Standard von audio-separator)
+      - SEPARATOR_OVERLAP=${SEPARATOR_OVERLAP:-2}
+      # Threads für Stimme erstellen (0 = halbe Kernzahl)
+      - CLONE_THREADS=${CLONE_THREADS:-0}
       # Eigene Stimmen schneller, aber ungenauer (nur Stimm-Fingerabdruck, 1 = an)
       - QWEN_CLONE_FAST=${QWEN_CLONE_FAST:-0}
       # Eigene Stimmen: neu erzeugen, wenn das Ergebnis nicht nach der Vorlage

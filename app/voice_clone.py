@@ -139,7 +139,7 @@ def separate(source: Path, work: Path) -> Path:
                               SEPARATOR_MODELS], capture_output=True, text=True)
         if res.returncode == 0 and vocals.is_file():
             for line in res.stderr.splitlines():
-                if line.startswith(("Enthallt", "Enthallung übersprungen")):
+                if line.startswith(("Enthallt", "Enthallung übersprungen", "Getrennt in")):
                     step(line.strip()[:200])
             out = work / "stimme_komplett.wav"
             to_wav(vocals, out, 24000, 1)
