@@ -1645,9 +1645,9 @@ async function loadCandidates(name) {
   const step4 = $("clone-step4");
   step4.classList.toggle("hidden", !hasTemplate);
   const models = (data && data.models) || [];
-  if (step4.dataset.name !== name) {  // je Stimme: Zielsprache = Gegensprache zur Quelle
+  if (step4.dataset.name !== name) {  // je Stimme: Zielsprache DE vorbelegt
     step4.dataset.name = name;
-    setVarLang(withSentences && (sentInfo.language || "de") === "de" ? "en" : "de");
+    setVarLang("de");
     setVarModel("1.7b", models);
     step4.open = vars.length > 0;
   }
