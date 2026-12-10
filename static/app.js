@@ -392,7 +392,9 @@ function setPaused(p) {
 
 // Aufwärmen im Aktivitätsfenster: Beginn und Ende als eine Zeile
 // Schalter DE/EN oben: Ausgabesprache für Qwen und ZONOS3
+let outputLang = "de";
 function showLang(lang) {
+  outputLang = lang;
   for (const b of document.querySelectorAll(".lang-switch button")) {
     b.classList.toggle("on", b.dataset.lang === lang);
   }
@@ -400,6 +402,7 @@ function showLang(lang) {
 for (const b of document.querySelectorAll(".lang-switch button")) {
   b.addEventListener("click", async () => {
     showLang(b.dataset.lang);
+    updateStdButton();
     const res = await fetch("/api/output_lang", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: b.dataset.lang }),
     }).catch(() => null);
@@ -437,7 +440,7 @@ function applyStatus(s) {
     ? `Verbunden mit #${s.channel}`
     : s.running ? "Verbinde …" : "Nicht verbunden";
   showWarming(s);
-  if (s.output_lang) showLang(s.output_lang);
+  if (s.output_lang) { showLang(s.output_lang); updateStdButton(); }
   el.startstop.textContent = s.running ? "Vorlesen stoppen" : "Vorlesen starten";
   el.startstop.classList.toggle("running", s.running);
   running = s.running;
@@ -520,6 +523,9 @@ function updateStdButton() {
     const w = a && lastWarm.find((x) => x.key === a.key);
     cur.classList.toggle("warm", !!w);
     cur.title = a ? (w ? "Aktive Stimme – aufgewärmt" : "Aktive Stimme – noch nicht aufgewärmt") : "";
+    // EN an, aber Kokoro/Pocket: spricht trotzdem deutsch – Hinweis zeigen
+    const hint = $("voice-lang-hint");
+    if (hint) hint.classList.toggle("hidden", !(outputLang === "en" && a && !a.qwen && !a.ext));
   }
   const v = lastVoices.find((x) => x.key === stdVoiceKey);
   if (!stdVoiceKey || !v) {

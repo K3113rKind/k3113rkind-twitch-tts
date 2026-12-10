@@ -580,3 +580,7 @@ a.btn-secondary.hidden { display: none; }
 .panel-head { flex-wrap: wrap; row-gap: 0.4rem; column-gap: 0.75rem; align-items: center; }
 .lang-switch { flex-shrink: 0; }
 #status-text { white-space: nowrap; }
+
+.lang-hint { margin-top: 0.4rem; padding: 0.4rem 0.65rem; border-radius: 6px; font-size: 0.82rem;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent); }

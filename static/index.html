@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch TTS Admin</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/style.css?v=57">
+<link rel="stylesheet" href="/static/style.css?v=58">
 </head>
 <body>
 <main class="panel">
@@ -55,6 +55,7 @@
         <button id="hide-voice" type="button" title="Aktive Stimme aus der Liste entfernen (über „Stimmen verwalten“ wieder holbar)">🗑</button>
         <button id="preview-voice" type="button" title="Kurzen Beispielsatz mit der aktiven Stimme vorlesen (nur ohne laufenden Chat)">▶</button>
       </div>
+      <div id="voice-lang-hint" class="lang-hint hidden">EN ist an, aber diese Stimme spricht Deutsch – Kokoro und Pocket haben nur deutsche Modelle. Englisch können Qwen- und ZONOS3-Stimmen.</div>
       <button id="std-voice" type="button" class="std-voice" disabled title="Die im Hintergrund warm gehaltene Standardstimme sofort verwenden (festlegen unter „Rechenprozesse“)">★ Keine Standardstimme festgelegt</button>
       <details id="fold-overview" class="ov-fold">
         <summary>Alle Stimmen <span class="muted">(Bewertung, Kommentar, Wählen)</span></summary>
@@ -378,7 +379,7 @@
     </div>
   </details>
 </main>
-<script src="/static/app.js?v=78"></script>
+<script src="/static/app.js?v=79"></script>
 <script src="/static/youtube.js?v=11"></script>
 <script src="/static/overview.js?v=7"></script>
 </body>
