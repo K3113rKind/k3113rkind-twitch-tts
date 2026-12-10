@@ -1695,6 +1695,20 @@ function candItem(name, c, chosen, isVar) {
     loadCandidates(name);
   });
   li.append(play, meta, pick);
+  if (isVar && !active) {
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "✕";
+    del.title = "Variante löschen";
+    del.addEventListener("click", async () => {
+      del.disabled = true;
+      const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${c.idx}`, { method: "DELETE" }).catch(() => null);
+      const d = res ? await res.json().catch(() => ({})) : {};
+      if (!res || !res.ok) { showError(d.detail || "Löschen fehlgeschlagen."); del.disabled = false; return; }
+      loadCandidates(name);
+    });
+    li.append(del);
+  }
   return li;
 }
 

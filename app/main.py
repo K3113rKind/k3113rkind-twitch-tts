@@ -1679,6 +1679,24 @@ async def clone_candidate_audio(name: str, idx: int):
     return FileResponse(wav, media_type="audio/wav", headers=NO_CACHE)
 
 
+@app.delete("/api/clone/candidates/{name}/{idx}")
+async def clone_candidate_delete(name: str, idx: int):
+    """Erzeugte Variante wegwerfen (nicht die gerade aktive)."""
+    name = name.strip().lower()
+    folder = _cand_dir(name)
+    wav = folder / f"{int(idx)}.wav"
+    if not CLONE_NAME.match(name) or not wav.is_file():
+        raise HTTPException(404, "Variante nicht gefunden.")
+    if not (wav.with_suffix(".de").exists() or wav.with_suffix(".en").exists()):
+        raise HTTPException(400, "Nur erzeugte Varianten lassen sich löschen.")
+    chosen = folder / "gewaehlt"
+    if chosen.exists() and chosen.read_text().strip() == str(int(idx)):
+        raise HTTPException(409, "Diese Variante ist gerade die Vorlage – erst eine andere übernehmen.")
+    for suf in (".wav", ".txt", ".de", ".en", ".spk"):
+        wav.with_suffix(suf).unlink(missing_ok=True)
+    return {"ok": True}
+
+
 @app.post("/api/clone/candidates/{name}/{idx}")
 async def clone_choose(name: str, idx: int):
     """Anderen Ausschnitt als Vorlage der eigenen Stimme übernehmen. Alle
