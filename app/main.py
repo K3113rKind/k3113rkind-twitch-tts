@@ -1210,7 +1210,7 @@ def _germanize_texts(count: int, lang: str = "de") -> list[str]:
 LANG_WORD = {"de": ("deutsche", "DE"), "en": ("englische", "EN")}
 
 
-async def _clone_germanize(name: str, lang: str = "de") -> int:
+async def _clone_germanize(name: str, lang: str = "de", model: str | None = None) -> int:
     """Zweistufig eindeutschen: Mit der (z. B. englischen) Vorlage deutsche
     Sätze sprechen lassen und als weitere Ausschnitte speichern. Der beste
     davon wird – per Ohr ausgewählt – zur neuen, deutschen Vorlage: gleiche
@@ -1221,11 +1221,17 @@ async def _clone_germanize(name: str, lang: str = "de") -> int:
     from .qwen_pool import with_priority
 
     sync_clone_voices()
-    voice = f"klon-1.7b-{name}"
-    if not is_available(voice):
-        voice = f"klon-0.6b-{name}"
+    if model in ("0.6b", "1.7b"):  # ausdrücklich gewählt
+        voice = f"klon-{model}-{name}"
+        if not is_available(voice):
+            raise RuntimeError(f"Qwen {model.upper()} ist für diese Stimme nicht verfügbar.")
+    else:
+        voice = f"klon-1.7b-{name}"
+        if not is_available(voice):
+            voice = f"klon-0.6b-{name}"
     if not is_available(voice):
         raise RuntimeError("Für diese Stimme gibt es keine Qwen-Variante.")
+    size = "1.7b" if voice.startswith("klon-1.7b-") else "0.6b"
     folder = _cand_dir(name)
     folder.mkdir(parents=True, exist_ok=True)
     text = _germanize_texts(1, lang)[0]
@@ -1248,7 +1254,7 @@ async def _clone_germanize(name: str, lang: str = "de") -> int:
         idx = first + k
         sf.write(folder / f".{idx}.wav.tmp", samples, r.sample_rate, subtype="PCM_16", format="WAV")
         (folder / f"{idx}.txt").write_text(text + "\n", encoding="utf-8")
-        (folder / f"{idx}.{lang}").write_text(f"{temps[k]:g}\n", encoding="utf-8")  # Temperatur
+        (folder / f"{idx}.{lang}").write_text(f"{temps[k]:g} {size}\n", encoding="utf-8")  # Temperatur Modell
         os.replace(folder / f".{idx}.wav.tmp", folder / f"{idx}.wav")
         done += 1
         clone_job["log"].append(f"{word.capitalize()} Variante {done} von {len(texts)} fertig")
@@ -1260,14 +1266,14 @@ async def _clone_germanize(name: str, lang: str = "de") -> int:
 
 
 @app.post("/api/clone/candidates/{name}/englisch")
-async def clone_englishize(name: str):
+async def clone_englishize(name: str, model: str | None = None):
     """Englische Vorlagen erzeugen – gezielt englisch sprechend (z. B. eine
     deutsche Stimme mit deutschem Akzent auf Englisch)."""
-    return await clone_germanize(name, "en")
+    return await clone_germanize(name, "en", model)
 
 
 @app.post("/api/clone/candidates/{name}/deutsch")
-async def clone_germanize(name: str, lang: str = "de"):
+async def clone_germanize(name: str, lang: str = "de", model: str | None = None):
     """Deutsche Vorlagen für eine eigene Stimme erzeugen (nur bei gestopptem
     Chat – rechnet mit Qwen 1.7B und würde die Ausgabe sonst ausbremsen)."""
     name = name.strip().lower()
@@ -1280,7 +1286,7 @@ async def clone_germanize(name: str, lang: str = "de"):
 
     async def run() -> None:
         try:
-            await _clone_germanize(name, lang)
+            await _clone_germanize(name, lang, model)
         except Exception as exc:
             log.exception("Vorlagen (%s) für %s fehlgeschlagen", lang, name)
             clone_job["error"] = str(exc)
@@ -1578,16 +1584,19 @@ def _variant_model(name: str) -> str:
     return "Qwen 1.7B" if is_available(f"klon-1.7b-{name}") else "Qwen 0.6B"
 
 
-def _variant_temp(wav: Path) -> float | None:
-    """Temperatur einer erzeugten Variante (steht in IDX.de/IDX.en; alte leer)."""
+def _variant_info(wav: Path) -> tuple[float | None, str]:
+    """Temperatur und Modell einer erzeugten Variante (IDX.de/IDX.en: „1.1 1.7b“;
+    ältere: nur Temperatur oder leer)."""
     for suf in (".de", ".en"):
         f = wav.with_suffix(suf)
         if f.exists():
+            parts = f.read_text(encoding="utf-8").split()
             try:
-                return float(f.read_text(encoding="utf-8").strip())
+                temp = float(parts[0]) if parts else None
             except ValueError:
-                return None
-    return None
+                temp = None
+            return temp, parts[1] if len(parts) > 1 else ""
+    return None, ""
 
 
 @app.post("/api/clone/sentences/{name}/restore")
@@ -1654,8 +1663,9 @@ async def clone_candidates(name: str):
                     "text": txt.read_text(encoding="utf-8").strip() if txt.exists() else "",
                     "german": wav.with_suffix(".de").exists(),
                     "english": wav.with_suffix(".en").exists(),
-                    "temp": _variant_temp(wav)})
-    return {"name": name, "chosen": chosen, "candidates": out, "variant_model": _variant_model(name)}
+                    "temp": _variant_info(wav)[0], "model": _variant_info(wav)[1]})
+    return {"name": name, "chosen": chosen, "candidates": out, "variant_model": _variant_model(name),
+            "models": [m for m in ("0.6b", "1.7b") if is_available(f"klon-{m}-{name}")]}
 
 
 @app.get("/api/clone/template/{name}.wav")

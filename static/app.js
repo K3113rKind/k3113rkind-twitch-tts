@@ -1172,12 +1172,25 @@ function setVarLang(lang) {
   for (const b of document.querySelectorAll(".var-lang button")) b.classList.toggle("on", b.dataset.lang === varLang);
 }
 for (const b of document.querySelectorAll(".var-lang button")) b.addEventListener("click", () => setVarLang(b.dataset.lang));
+let varModel = "1.7b";
+function setVarModel(m, available) {
+  if (available) {
+    for (const b of document.querySelectorAll(".var-model button")) {
+      b.disabled = !available.includes(b.dataset.model);
+      b.title = b.disabled ? "Für diese Stimme nicht verfügbar" : "";
+    }
+    if (!available.includes(m)) m = available[available.length - 1] || m;
+  }
+  varModel = m;
+  for (const b of document.querySelectorAll(".var-model button")) b.classList.toggle("on", b.dataset.model === varModel);
+}
+for (const b of document.querySelectorAll(".var-model button")) b.addEventListener("click", () => { if (!b.disabled) setVarModel(b.dataset.model); });
 $("clone-variants").addEventListener("click", async () => {
   const name = el.cloneResult.dataset.name;
   if (!name) return;
   const btn = $("clone-variants");
   btn.disabled = true;
-  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${varLang === "en" ? "englisch" : "deutsch"}`,
+  const res = await fetch(`/api/clone/candidates/${encodeURIComponent(name)}/${varLang === "en" ? "englisch" : "deutsch"}?model=${varModel}`,
     { method: "POST" }).catch(() => null);
   if (!res || !res.ok) {
     const b = res ? await res.json().catch(() => ({})) : {};
@@ -1631,12 +1644,14 @@ async function loadCandidates(name) {
   // ④ Varianten
   const step4 = $("clone-step4");
   step4.classList.toggle("hidden", !hasTemplate);
-  if (data && data.variant_model) $("clone-var-model").textContent = data.variant_model;
+  const models = (data && data.models) || [];
   if (step4.dataset.name !== name) {  // je Stimme: Zielsprache = Gegensprache zur Quelle
     step4.dataset.name = name;
     setVarLang(withSentences && (sentInfo.language || "de") === "de" ? "en" : "de");
+    setVarModel("1.7b", models);
     step4.open = vars.length > 0;
   }
+  if (models.length) setVarModel(varModel, models);
   $("clone-step4-state").textContent = varActive ? "– Variante aktiv" : vars.length ? `– ${vars.length} Varianten` : "";
   $("clone-restore").classList.toggle("hidden", !(withSentences && sentInfo.backup && varActive));
   const ul = $("clone-vars");
@@ -1664,7 +1679,7 @@ function candItem(name, c, chosen, isVar) {
     meta.innerHTML = "";
     const tag = document.createElement("span");
     tag.className = "var-temp-tag";
-    tag.textContent = `${c.english ? "EN" : "DE"} · ${temp}`;
+    tag.textContent = `${c.english ? "EN" : "DE"}${c.model ? " · " + c.model.toUpperCase() : ""} · ${temp}`;
     meta.append(tag, ` · ${fmtSec(c.seconds)} · ${c.text}`);
   } else {
     meta.textContent = `${c.idx || "Vorlage"}${c.speaker ? " · " + c.speaker : ""} · ${fmtSec(c.seconds)} · ${c.text}`;
@@ -1690,7 +1705,7 @@ function candItem(name, c, chosen, isVar) {
     el.cloneText.value = r.text;
     el.cloneResult.dataset.name = name;
     statusSet("clone-used", isVar
-      ? `Stimme „${name}“: Variante ${c.english ? "EN" : "DE"}${c.temp ? " (Temperatur " + String(c.temp).replace(".", ",") + ")" : ""} übernommen`
+      ? `Stimme „${name}“: Variante ${c.english ? "EN" : "DE"}${c.model ? " " + c.model.toUpperCase() : ""}${c.temp ? " (Temperatur " + String(c.temp).replace(".", ",") + ")" : ""} übernommen`
       : `Stimme „${name}“: Ausschnitt ${c.idx} übernommen (${fmtSec(c.seconds)})`);
     loadCandidates(name);
   });
