@@ -1504,7 +1504,7 @@ async function loadCandidates(name) {
       li.classList.add("chosen");
       // Textfeld gehört immer zum gewählten Ausschnitt
       el.cloneText.value = c.text;
-      $("clone-text-which").textContent = c.idx ? `(Ausschnitt ${c.idx}${c.german ? ", DE" : ""})` : "(aktuelle Vorlage)";
+      $("clone-text-which").textContent = c.idx ? `(Ausschnitt ${c.idx}${c.german ? ", DE" : ""}${c.english ? ", EN" : ""})` : "(aktuelle Vorlage)";
     }
     meta.title = c.text;
     const pick = document.createElement("button");
