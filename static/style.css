@@ -588,3 +588,8 @@ a.btn-secondary.hidden { display: none; }
 /* Laufende Aufträge oben im Aktivitätsfenster */
 .status-log .line.running { color: var(--text); font-weight: 600; }
 .status-log .line.running .time { color: var(--ok); }
+
+.status-log .line.running { display: flex; align-items: baseline; gap: 0.4rem; }
+.status-log .line.running .run-cancel { margin-left: auto; flex: none; width: auto; padding: 0 0.5rem; font-size: 0.75rem;
+  border: 1px solid #b33; background: transparent; color: #f55; border-radius: 999px; cursor: pointer; line-height: 1.5; }
+.status-log .line.running .run-cancel:hover { background: #b333; }

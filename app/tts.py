@@ -1219,6 +1219,14 @@ class TTS:
         return self._pool.workers if self.pool_active else 1
 
     warming = False
+    # „Aufwärmen abbrechen“: stoppt das Aufwärmen im Hintergrund (Neustart,
+    # Häkchen, Übernehmen). Laufende Einzelaufträge rechnen noch zu Ende.
+    warm_cancel = threading.Event()
+
+    def _bg_submit(self, background: bool, fn, *args, **kwargs):
+        if background and self.warm_cancel.is_set():
+            return None  # abgebrochen: diesen Prozess nicht mehr aufwärmen
+        return _low(fn, *args, **kwargs)
     warming_voice = ""
 
     def warmup(self, voice_key: str, background: bool = False) -> None:
@@ -1270,7 +1278,8 @@ class TTS:
                 if background:  # im Hintergrund: Prozesse für den Chat frei lassen
                     par = min(par, WARM_BG_PARALLEL)
                 with ThreadPoolExecutor(max(1, min(par, len(allowed)))) as ex:
-                    list(ex.map(lambda i: _low(self._pool.submit, dict(args), worker=i), allowed))
+                    list(ex.map(lambda i: self._bg_submit(background, self._pool.submit, dict(args), worker=i),
+                                allowed))
                 log.info("Qwen in %d Rechenprozessen geladen in %.0f s",
                          len(allowed), time.perf_counter() - t0)
                 return
@@ -1305,7 +1314,8 @@ class TTS:
 
             job = dict(args, text="Hallo.", ref_txt=None, ref_codes=None)
             with ThreadPoolExecutor(min(pool.workers, WARM_BG_PARALLEL) if background else pool.workers) as ex:
-                list(ex.map(lambda i: _low(pool.submit, dict(job), worker=i), range(pool.workers)))
+                list(ex.map(lambda i: self._bg_submit(background, pool.submit, dict(job), worker=i),
+                            range(pool.workers)))
             log.info("%s in %d Rechenprozess(en) vorbereitet in %.0f s", voice_key, pool.workers,
                      time.perf_counter() - t0)
         except Exception as exc:  # Aufwärmen darf den Betrieb nie verhindern
@@ -1337,7 +1347,8 @@ class TTS:
 
                 n = pool.workers
                 with ThreadPoolExecutor(min(n, WARM_BG_PARALLEL) if background else n) as ex:
-                    list(ex.map(lambda i: _low(pool.submit, dict(args), worker=i), range(n)))
+                    list(ex.map(lambda i: self._bg_submit(background, pool.submit, dict(args), worker=i),
+                                range(n)))
             log.info("Pocket %s in %d Rechenprozess%s vorgeladen in %.0f s", voice_key, n,
                      "" if n == 1 else "en", time.perf_counter() - t0)
         except Exception as exc:  # Aufwärmen darf den Betrieb nie verhindern

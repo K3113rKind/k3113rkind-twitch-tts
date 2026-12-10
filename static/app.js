@@ -189,6 +189,21 @@ function renderStatus() {
     t.textContent = "läuft " + fmtRun(Date.now() - r.since);
     const nx = nextBy[key] ? ` → danach: ${nextBy[key]}` : "";
     div.append(t, document.createTextNode(r.text + nx));
+    if (key === "warm") {  // Aufwärmen abbrechen (z. B. vor dem Erstellen einer Stimme)
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "run-cancel";
+      x.textContent = "✕ abbrechen";
+      x.title = "Aufwärmen im Hintergrund abbrechen – laufende Sätze rechnen noch zu Ende";
+      x.addEventListener("click", async (ev) => {
+        ev.stopPropagation();  // nicht den Verlauf auf-/zuklappen
+        x.disabled = true;
+        const res = await fetch("/api/warm_cancel", { method: "POST" }).catch(() => null);
+        statusSet("warmcancel:" + Date.now(), res && res.ok
+          ? "Aufwärmen abgebrochen – laufende Sätze rechnen noch zu Ende" : "Abbrechen fehlgeschlagen", !(res && res.ok));
+      });
+      div.append(x);
+    }
     box.append(div);
   }
   if (next) {
@@ -461,7 +476,8 @@ function showWarming(s) {
     warmingLine = { key: "warm:" + Date.now(), name, since: Date.now() };
     statusSet(warmingLine.key, `Stimme wird aufgewärmt: ${name} …`);
   }
-  setRunning("warm", name ? `Aufwärmen: ${name}` + (s.warm_paused ? " (pausiert – Vorlesen hat Vorrang)" : "") : null);
+  setRunning("warm", name ? `Aufwärmen: ${name}` + (s.warm_paused ? " (pausiert – Vorlesen hat Vorrang)" : "")
+    : s.warm_bg ? "Aufwärmen im Hintergrund" + (s.warm_paused ? " (pausiert – Vorlesen hat Vorrang)" : " …") : null);
 }
 
 function applyStatus(s) {

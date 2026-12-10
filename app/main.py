@@ -135,6 +135,7 @@ def _status() -> dict:
         "warming": tts.warming,
         "output_lang": tts_module.output_lang(),
         "warm_paused": getattr(tts, "warm_paused", False),
+        "warm_bg": _warm_bg_lock.locked(),
         "warming_voice": (display_name(tts.warming_voice, config.get("voice_labels"))
                           if tts.warming and tts.warming_voice in VOICES else ""),
         "voice": config.get("voice"),
@@ -441,6 +442,14 @@ async def voices_mark(body: dict):
     (marked.add if body.get("on") else marked.discard)(voice)
     config.update({"warm_voices": sorted(marked)})
     return {"ok": True, "count": len(marked)}
+
+
+@app.post("/api/warm_cancel")
+async def warm_cancel():
+    """Aufwärmen im Hintergrund abbrechen (die gerade laufenden Sätze rechnen
+    noch zu Ende, danach wird nichts mehr aufgewärmt)."""
+    tts.warm_cancel.set()
+    return {"ok": True}
 
 
 @app.post("/api/warm_apply")
@@ -1021,7 +1030,7 @@ def _wait_chat_pause() -> None:
         return
     tts.warm_paused = True
     try:
-        while speaker.idle_for() < WARM_PAUSE_IDLE_S:
+        while speaker.idle_for() < WARM_PAUSE_IDLE_S and not tts.warm_cancel.is_set():
             time.sleep(0.5)
     finally:
         tts.warm_paused = False
@@ -1036,11 +1045,15 @@ def _warm_voices(keys: list[str]) -> None:
     Standardstimme) laufen nacheinander statt gleichzeitig – sonst rechnen
     alle Prozesse gleichzeitig Aufwärm-Sätze und der Chat wird langsam."""
     with _warm_bg_lock:
+        tts.warm_cancel.clear()
         _warm_voices_locked(keys)
 
 
 def _warm_voices_locked(keys: list[str]) -> None:
-    for key in keys:
+    for n, key in enumerate(keys):
+        if tts.warm_cancel.is_set():
+            log.info("Aufwärmen abgebrochen – %d Stimme(n) übersprungen", len(keys) - n)
+            break
         _wait_chat_pause()
         try:
             if is_qwen(key) or is_pocket(key) or is_ext(key):
