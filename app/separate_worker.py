@@ -22,6 +22,14 @@ DEREVERB = os.environ.get("SEPARATOR_DEREVERB", "dereverb_mel_band_roformer_anvu
 
 
 def main() -> None:
+    threads = int(os.environ.get("CLONE_THREADS", "0") or 0)
+    if threads:  # sonst nimmt torch alle sichtbaren Kerne (im LXC mehr als der CT hat)
+        try:
+            import torch
+
+            torch.set_num_threads(threads)
+        except Exception:
+            pass
     src, dst, model_dir = sys.argv[1], sys.argv[2], sys.argv[3]
     from audio_separator.separator import Separator
 

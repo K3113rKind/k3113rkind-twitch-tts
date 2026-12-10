@@ -1081,8 +1081,18 @@ async def _run_clone(source: str, name: str, seconds: float, root: str, direct: 
     """Pipeline als eigener Prozess (app/voice_clone.py); Ausgabe -> Job-Log.
     root: temporärer Ordner (Upload + Arbeitsdateien), wird danach gelöscht."""
     work = str(Path(root) / "arbeit")
+    # Threads begrenzen: ohne Vorgabe nimmt torch/onnx alle Kerne, die es
+    # sieht – im LXC oft mehr als der CT hat. Mit Rechenprozessen und ZONOS3
+    # nebenher drehten die Threads dann fast nur noch im Leerlauf (2400 % CPU,
+    # 23 % Systemzeit, Trennung von 60 s Audio > 12 min).
+    try:
+        cores = len(os.sched_getaffinity(0))
+    except Exception:
+        cores = os.cpu_count() or 4
+    threads = str(int(os.environ.get("CLONE_THREADS", "0") or 0) or max(2, cores // 2))
     env = {**os.environ, "HF_HUB_OFFLINE": "0", "TORCH_HOME": "/hf/torch",
-           "PYTHONUNBUFFERED": "1"}
+           "PYTHONUNBUFFERED": "1", "OMP_NUM_THREADS": threads, "MKL_NUM_THREADS": threads,
+           "OPENBLAS_NUM_THREADS": threads, "CLONE_THREADS": threads}
     try:
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-m", "app.voice_clone", "--quelle", source, "--name", name,

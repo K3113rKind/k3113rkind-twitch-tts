@@ -185,7 +185,8 @@ def transcribe(path: Path, work: Path):
     w16 = work / "whisper.wav"
     to_wav(path, w16, 16000, 1)
     audio, _ = sf.read(w16, dtype="float32")
-    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8",
+                         cpu_threads=int(os.environ.get("CLONE_THREADS", "0") or 0))
     # Sprache erkennen statt fest Deutsch: Die Abschrift muss wortgenau zur
     # Aufnahme passen – bei einem englischen Video also englisch. Unsichere
     # Erkennung (Musik, Lärm) -> wie bisher Deutsch.
@@ -484,6 +485,15 @@ def main() -> None:
                     help="eigene Mikrofonaufnahme: keine Musik drin, nicht trennen/enthallen")
     args = ap.parse_args()
 
+    threads = int(os.environ.get("CLONE_THREADS", "0") or 0)
+    if threads:
+        try:
+            import torch
+
+            torch.set_num_threads(threads)
+            torch.set_num_interop_threads(max(1, min(4, threads // 4)))
+        except Exception:
+            pass
     work = Path(args.arbeit)
     work.mkdir(parents=True, exist_ok=True)
     try:
