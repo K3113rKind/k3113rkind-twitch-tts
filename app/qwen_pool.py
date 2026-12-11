@@ -339,6 +339,15 @@ class QwenPool:
                 p.join(timeout=3)
         log.warning("%s: Not-Aus – %d Rechenprozesse sofort beendet", self.engine, self.workers)
 
+    def kill_worker(self, i: int, reason: str) -> None:
+        """Einen hängenden Rechenprozess hart beenden; der Leser startet ihn neu
+        und lässt seinen laufenden Auftrag mit Fehler enden."""
+        with self._cond:
+            p = self._procs[i] if 0 <= i < len(self._procs) else None
+        if p is not None and p.is_alive():
+            log.warning("%s-Rechenprozess %d wird beendet: %s", self.engine, i + 1, reason)
+            p.kill()
+
     def shutdown(self) -> None:
         """Alle Prozesse beenden (z. B. vor dem Umstellen der Anzahl). Laufende
         Anfragen enden mit Fehler, wartende werden abgewiesen."""

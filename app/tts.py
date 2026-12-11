@@ -180,6 +180,8 @@ QWEN_EOS_HOLD = int(os.environ.get("QWEN_EOS_HOLD", "1") or 0)
 # Füllsatz hinter jedem Abschnitt, der danach wieder abgeschnitten wird (leer = aus)
 QWEN_FILLER = (" " + os.environ.get("QWEN_FILLER", "Alles klar.").strip()).rstrip()
 QWEN_CLONE_NONSTREAM = os.environ.get("QWEN_CLONE_NONSTREAM", "1").strip() not in ("0", "false", "no", "")
+# Aufwärmen je Rechenprozess: länger hängt nur ein kaputter Prozess -> beenden
+WARM_JOB_TIMEOUT_S = float(os.environ.get("WARM_JOB_TIMEOUT_S", "300") or 300)
 QWEN_END_RETRIES = max(0, int(os.environ.get("QWEN_END_RETRIES", "2") or 0))
 # Weiches Ende jedes Abschnitts (ms), gegen das harte Abschalten am Satzende
 QWEN_FADE_MS = float(os.environ.get("QWEN_FADE_MS", "15") or 0)
@@ -1237,6 +1239,30 @@ class TTS:
     # „Aufwärmen abbrechen“: stoppt jedes Aufwärmen – noch wartende Aufträge
     # fallen sofort weg, gerade rechnende laufen noch zu Ende.
     warm_cancel = threading.Event()
+    # zählt jedes Abbrechen hoch: wartende Aufwärm-Aufträge (z. B. „nach dem
+    # laufenden Aufwärmen nachholen“) erkennen daran, dass sie verfallen sind
+    warm_gen = 0
+
+    def cancel_warm(self, hard: bool = False) -> int:
+        """Aufwärmen abbrechen. hard: Qwen-/Pocket-Rechenprozesse sofort
+        beenden (laufende Sätze inklusive); sie starten beim nächsten Auftrag
+        frisch. Rückgabe: Anzahl beendeter Prozessgruppen."""
+        self.warm_cancel.set()
+        self.warm_gen += 1
+        if not hard:
+            return 0
+        with self._pool_lock:
+            pools = [p for e, p in self._pools.items() if e in ("qwen", "pocket")]
+            for e in ("qwen", "pocket"):
+                self._pools.pop(e, None)
+        for pool in pools:
+            try:
+                pool.kill()
+            except Exception as exc:
+                log.warning("Aufwärmen hart abbrechen: %s", exc)
+        self._epoch += 1
+        self.warming = False
+        return len(pools)
 
     def _bg_submit(self, background: bool, fn, *args, **kwargs):
         if self.warm_cancel.is_set():
@@ -1248,10 +1274,14 @@ class TTS:
         return _low(fn, *args, **kwargs)
     warming_voice = ""
 
-    def warmup(self, voice_key: str, background: bool = False) -> None:
+    def warmup(self, voice_key: str, background: bool = False, gen: int | None = None) -> None:
         """Nach dem Start: Qwen-Modell laden und auf der GPU mit ein paar
         Probesätzen verschiedener Länge aufwärmen (torch.compile kompiliert
-        dabei), damit der erste echte Satz nicht warten muss."""
+        dabei), damit der erste echte Satz nicht warten muss. gen: Stand von
+        warm_gen beim Auftrag – wurde seitdem abgebrochen, entfällt er."""
+        if gen is not None and gen != self.warm_gen:
+            log.info("Aufwärmen von %s entfällt (inzwischen abgebrochen)", voice_key)
+            return
         if not background:
             self.warm_cancel.clear()  # neuer, ausdrücklicher Auftrag
         # Reihenfolge wichtig: is_available liest eigene Stimmen erst ein –
@@ -1298,9 +1328,22 @@ class TTS:
                     len(allowed) if "0.6B" in spec["model"] else 3)
                 if background:  # im Hintergrund: Prozesse für den Chat frei lassen
                     par = min(par, WARM_BG_PARALLEL)
+                pool = self._pool
+
+                def one(i: int):
+                    # Wächter: hängt ein Prozess beim Aufwärmen, hart beenden
+                    # (wird neu gestartet) statt ewig zu warten
+                    timer = threading.Timer(WARM_JOB_TIMEOUT_S, pool.kill_worker, (i, (
+                        f"Aufwärmen hängt seit {WARM_JOB_TIMEOUT_S:.0f} s")))
+                    timer.daemon = True
+                    timer.start()
+                    try:
+                        return self._bg_submit(background, pool.submit, dict(args), worker=i)
+                    finally:
+                        timer.cancel()
+
                 with ThreadPoolExecutor(max(1, min(par, len(allowed)))) as ex:
-                    list(ex.map(lambda i: self._bg_submit(background, self._pool.submit, dict(args), worker=i),
-                                allowed))
+                    list(ex.map(one, allowed))
                 log.info("Qwen in %d Rechenprozessen geladen in %.0f s",
                          len(allowed), time.perf_counter() - t0)
                 return

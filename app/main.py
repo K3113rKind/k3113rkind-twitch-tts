@@ -228,12 +228,14 @@ async def apply_standard_voice(body: dict):
     if not voice:
         return {"ok": True, "warming": False}
 
+    gen = tts.warm_gen
+
     def warm() -> None:
         for _ in range(600):  # läuft gerade ein anderes Aufwärmen: danach
-            if not tts.warming:
+            if not tts.warming or tts.warm_gen != gen:
                 break
             time.sleep(1)
-        tts.warmup(voice)
+        tts.warmup(voice, False, gen)
         if config.get("warm_all"):  # „Alle Modelle warm halten“: den Rest gleich mit
             _warm_defaults(False)
 
@@ -346,18 +348,20 @@ async def apply_voice():
 
 async def _warm_selected(voice: str, max_wait_s: float = 900, local: bool = True) -> None:
     """local: hier gewählt – entfällt, wenn inzwischen eine andere Stimme
-    gewählt wurde. Sonst (Freunde-Instanz) immer nachholen."""
+    gewählt wurde. Sonst (Freunde-Instanz) immer nachholen. Entfällt auch,
+    wenn zwischendurch „Aufwärmen abbrechen“ gedrückt wurde."""
+    gen = tts.warm_gen
     waited = 0.0
     while tts.warming or clone_job.get("running"):
         if waited == 0:
             log.info("Gewählte Stimme %s: aufwärmen, sobald %s fertig ist", voice,
                      "das laufende Aufwärmen" if tts.warming else "„Stimme erstellen“")
-        if waited >= max_wait_s or (local and config.get("voice") != voice):
+        if waited >= max_wait_s or (local and config.get("voice") != voice) or tts.warm_gen != gen:
             return  # inzwischen andere Stimme gewählt oder zu lange belegt
         await asyncio.sleep(2)
         waited += 2
     if not local or config.get("voice") == voice:
-        await asyncio.to_thread(tts.warmup, voice)
+        await asyncio.to_thread(tts.warmup, voice, False, gen)
 
 
 @app.post("/api/warmup")
@@ -463,10 +467,24 @@ async def voices_mark(body: dict):
 
 
 @app.post("/api/warm_cancel")
-async def warm_cancel():
-    """Aufwärmen im Hintergrund abbrechen (die gerade laufenden Sätze rechnen
-    noch zu Ende, danach wird nichts mehr aufgewärmt)."""
-    tts.warm_cancel.set()
+async def warm_cancel(body: dict | None = None):
+    """Aufwärmen abbrechen. Normal: nichts Neues mehr aufwärmen (wartende
+    Aufträge verfallen), laufende Sätze rechnen zu Ende. hard: Qwen-/Pocket-
+    Rechenprozesse sofort beenden – für hängendes Aufwärmen."""
+    hard = bool((body or {}).get("hard"))
+    pools = await asyncio.to_thread(tts.cancel_warm, hard)
+    if hard:
+        log.warning("Aufwärmen hart abgebrochen (%d Prozessgruppen beendet)", pools)
+        await broadcaster.send({"type": "status", **_status()})
+    return {"ok": True, "hard": hard}
+
+
+@app.post("/api/restart_app")
+async def restart_app():
+    """Letzter Ausweg: Dienst beenden – Docker startet den Container neu
+    (restart: unless-stopped). Twitch verbindet sich danach wieder."""
+    log.warning("Dienst-Neustart über die Oberfläche angefordert")
+    asyncio.get_running_loop().call_later(0.5, os._exit, 3)
     return {"ok": True}
 
 

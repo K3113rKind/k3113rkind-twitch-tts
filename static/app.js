@@ -161,7 +161,9 @@ function setNext(source, text) {
 // stehen – mit Laufzeit –, auch wenn darunter neue Meldungen anderer
 // Aufträge kommen. Sonst rutscht z. B. „Stimme trennen“ nach unten weg.
 const runningJobs = {};  // key -> {text, since}
+let warmCancelStage = 0;  // 1 = sanft abgebrochen, nächster Klick beendet die Prozesse
 function setRunning(key, text) {
+  if (key === "warm" && !text) warmCancelStage = 0;
   if (text) {
     const cur = runningJobs[key];
     runningJobs[key] = { text, since: cur && cur.text === text ? cur.since : Date.now() };
@@ -201,18 +203,26 @@ function renderStatus() {
     t.className = "time";
     t.textContent = "läuft " + fmtRun(Date.now() - r.since);
     div.append(t, document.createTextNode(r.text));
-    if (key === "warm") {  // Aufwärmen abbrechen (z. B. vor dem Erstellen einer Stimme)
+    if (key === "warm") {  // Aufwärmen abbrechen: erst sanft, dann hart
       const x = document.createElement("button");
       x.type = "button";
       x.className = "run-cancel";
-      x.textContent = "✕ abbrechen";
-      x.title = "Aufwärmen im Hintergrund abbrechen – laufende Sätze rechnen noch zu Ende";
+      const hard = warmCancelStage >= 1;
+      x.textContent = hard ? "⛔ Prozesse beenden" : "✕ abbrechen";
+      x.title = hard
+        ? "Qwen-/Pocket-Rechenprozesse sofort beenden (auch laufende Sätze) – sie starten beim nächsten Auftrag frisch"
+        : "Aufwärmen abbrechen – nichts Neues mehr aufwärmen, laufende Sätze rechnen noch zu Ende";
       x.addEventListener("click", async (ev) => {
         ev.stopPropagation();  // nicht den Verlauf auf-/zuklappen
         x.disabled = true;
-        const res = await fetch("/api/warm_cancel", { method: "POST" }).catch(() => null);
-        statusSet("warmcancel:" + Date.now(), res && res.ok
-          ? "Aufwärmen abgebrochen – laufende Sätze rechnen noch zu Ende" : "Abbrechen fehlgeschlagen", !(res && res.ok));
+        const res = await fetch("/api/warm_cancel", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hard }) }).catch(() => null);
+        const ok = res && res.ok;
+        if (ok && !hard) warmCancelStage = 1;  // läuft es weiter: nächster Klick ist hart
+        statusSet("warmcancel:" + Date.now(), !ok ? "Abbrechen fehlgeschlagen"
+          : hard ? "Rechenprozesse beendet – Aufwärmen gestoppt"
+          : "Aufwärmen abgebrochen – laufende Sätze rechnen noch zu Ende (hängt es: nochmal klicken = hart)", !ok);
+        renderStatus();
       });
       div.append(x);
     }
@@ -2148,3 +2158,11 @@ function fillWorkers(state) {
     row.note.classList.toggle("hidden", !w.note);
   }
 }
+
+// Letzter Ausweg: Dienst neu starten (Docker startet den Container neu)
+document.getElementById("restart-app").addEventListener("click", async () => {
+  if (!confirm("Dienst neu starten? Alles Laufende bricht ab, Modelle werden neu geladen. " +
+               "Die Seite verbindet sich danach von selbst wieder (dauert etwa eine halbe Minute).")) return;
+  const res = await fetch("/api/restart_app", { method: "POST" }).catch(() => null);
+  statusSet("restart:" + Date.now(), res && res.ok ? "Dienst wird neu gestartet …" : "Neustart fehlgeschlagen", !(res && res.ok));
+});
